@@ -1,0 +1,4 @@
+{"id":"A","gold":"PRIORITY","base":{"route":"NORMAL","minutes":1,"cost_usd":0,"latency_ms":5},"candidate":{"route":"PRIORITY","minutes":3,"cost_usd":0.008,"latency_ms":350}}
+{"id":"B","gold":"NORMAL","base":{"route":"NORMAL","minutes":1,"cost_usd":0,"latency_ms":6},"candidate":{"route":"REVIEW","minutes":4,"cost_usd":0.006,"latency_ms":280}}
+{"id":"C","gold":"REVIEW","base":{"route":"NORMAL","minutes":1,"cost_usd":0,"latency_ms":4},"candidate":{"route":"REVIEW","minutes":3,"cost_usd":0.009,"latency_ms":320}}
+{"id":"D","gold":"PRIORITY","base":{"route":"PRIORITY","minutes":3,"cost_usd":0,"latency_ms":5},"candidate":{"route":"PRIORITY","minutes":3,"cost_usd":0,"latency_ms":5}}

@@ -1,0 +1,3 @@
+## Implementación
+
+Aplicá diseño por contrato, módulos cohesivos y un ciclo de retroalimentación corto. Identificá la unidad mínima de cambio, API, estados válidos, requisitos de compatibilidad, precondiciones y poscondiciones. Para un bug, definí el menor caso que lo reproduce y la evidencia que descartaría tu diagnóstico. Incluí regresión, límite, error y control negativo. Seleccioná solamente controles reales del proyecto (compilación, tipos, análisis estático, pruebas unitarias e integración local). Protegé las pruebas de aceptación de cambios oportunistas. Mencioná cómo revertir sin perder trabajo ajeno.
