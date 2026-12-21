@@ -20,6 +20,48 @@ The protected resources are the target checkout, the scope and cost of checks, t
 
 **Alternatives.** A direct client is useful for large and exploratory changes, with broader host authority. A data-only handoff is feasible for bounded text artifacts, at a cost in context and operator effort. A dedicated execution service with an independent identity would address a stronger threat model but adds operational dependencies. Treat any new planning algorithm, retrieval system or review panel as a separate intervention. Change one factor at a time.
 
+### Proposed operator experience
+
+The following interface is a design proposal. These commands and guarantees do not yet exist together in v0.2.
+
+```mermaid
+flowchart TD
+    B["Brief and clean base"] --> P["Plan"]
+    P --> D{"Construction?"}
+    D -->|No| R["Read-only analysis"]
+    D -->|Yes| C["Design and contract"]
+    C --> A{"Human grant?"}
+    A -->|Revise| P
+    A -->|Yes| M{"Approved mode"}
+    M -->|Default| S["One text proposal"]
+    S --> I["Validate and stage privately"]
+    M -->|Explicit direct| W["Client edits working tree"]
+    I --> V{"Current checks pass?"}
+    W --> V
+    V -->|No| H{"Repair eligible?"}
+    H -->|Yes| C
+    H -->|No| X["Stop and escalate"]
+    V -->|Yes| Q["Inspect diff and required reviews"]
+    Q --> F{"Current human sign-off?"}
+    F -->|No| X
+    F -->|Yes| E["Release evidence"]
+    E -->|Staged only| O["Export reviewed data"]
+```
+
+| Interface | Proposed behavior |
+|---|---|
+| `new` and `plan` | Keep the private task outside the target. Analysis modes end at a read-only deliverable. |
+| `design --contract` | Require exact paths and checks for construction. Record a separate explicit choice for direct writes. Display the approved mode, scope and verifier obligations. |
+| `approve` and `build` | Consume a single grant before emitting a prompt or opening an explicitly authorized session. The default build emits text for an external assistant. |
+| `submit` | Accept a bounded mapping of approved relative paths to UTF-8 file bodies. Reject duplicates, extra paths, ambiguous names, traversal, invalid types and stale submissions. Keep the proposal in private state. Exclude binary files, deletion, file-mode changes and arbitrary commands from this interface. |
+| `verify` and `review` | Compare the proposed overlay against the clean base, check the declared obligations and expose the candidate for inspection. Recheck the base and candidate after verification. A changed report invalidates reviewer decisions. |
+| `signoff` and `export` | Require a current successful report and required reviews. Export only the reviewed staged payload as data. Keep integration and deployment separate. |
+| `repair` and `revoke` | Require a new hypothesis and a fresh grant to replace a rejected candidate. Revocation blocks subsequent release through the kit. Previously delivered bytes cannot be recalled. |
+
+**Release invariant.** Every staged export must refer to the same authorized revision, base, policy, candidate and report seen at sign-off. Every required check and review must have passed. A missing fact blocks release. The human decision must be made after verification. This is a safety property. It does not imply eventual success.
+
+**Negative controls.** Run a valid task through export, then vary one condition per test. Exercise expired grants, replayed submissions, scope and base drift, unknown checks, conflicting reviews, changed evidence and revocation. In a separate fixture use a weak check that accepts an incorrect result. The latter is an expected limitation of the oracle and must remain visible in the report.
+
 ## 3. Milestones and release gates
 
 | Stage | Evidence to retain | Stop condition |
@@ -39,6 +81,8 @@ The protected resources are the target checkout, the scope and cost of checks, t
 4. Require independently adjudicated correctness and all applicable obligations for a verified success. Count timeouts, invalid artifacts and unresolved mandatory evidence in the denominator. Track false acceptance, unsupported acceptance, abstention, regressions by impact, human minutes and cost per verified success. Investigate discordant cases even in a tie.
 5. Stop immediately on an unauthorized effect or a critical false acceptance. Preserve the evidence privately and withdraw the affected authorization. A statistically detectable gain below the predefined practical threshold does not justify adoption. An inconclusive comparison leaves the baseline in place.
 6. Require fresh evidence after a client, model, policy or environment change. Keep the prior checkout and state separate for rollback. Never carry an active grant into a different controller version.
+
+**Paired estimand.** Given N independent tasks, let W count tasks verified only in the variant and L count tasks verified only in the baseline. Report (W − L) / N, both discordant case lists, and the number of ties in each direction. For the null of symmetric discordance, predeclare a two-sided exact conditional binomial test on W out of W + L. Report the conservatism of this test and insufficient information when no pairs differ. A p-value alone cannot establish safety, practical benefit or equivalence. Keep time and monetary cost separate. A zero-success arm has undefined cost per success.
 
 ## 5. Claims explicitly excluded
 
