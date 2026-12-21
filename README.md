@@ -1,144 +1,380 @@
 # AI Engineering Kit
 
-Flujo personal para investigar, diseñar y desarrollar con IA desde una Mac. La conversación es en español. Los entregables para el equipo se piden en inglés. El kit se mantiene separado de los repos de trabajo. Versión 0.2.0.
+**An experimental testbed for verifying AI-assisted software engineering**
 
-[Comparativa de las 13 dimensiones](reference/Comparativa-v0.2.md) · [Guía de uso y controles](reference/Guia-v0.2.md) · [Cambios y compatibilidad](CHANGELOG.md)
+v0.2.0 · Python 3.10+ · Git · macOS and Linux
 
-**Probalo primero con `python3 eng.py pilot`.** En una terminal normal, revisá el diseño y escribí el desafío de aprobación. El ejercicio crea un proyecto descartable, usa datos simulados y demuestra por qué un PASS anterior deja de valer cuando cambia el candidato. No usa modelos, credenciales ni Internet.
+[Quick start](#quick-start) · [Architecture](#system-architecture) · [Experiments](#experiments) · [Run with a model](#run-with-a-model) · [Research foundations](#research-foundations) · [Further reading](#further-reading)
 
-## Primeros cinco minutos
+**Can a system look safe simply by sending every difficult case to a human?** In a 16-case triage exercise, two policies sent zero urgent or uncertain cases to the routine queue. One identified **5 of 6 urgent cases** and requested 6 human reviews. The other identified **2 of 6** and requested 14.
 
-Necesitás Git y Python 3.10 o superior en macOS o Linux. No hay paquetes de Python para instalar. Desde la raíz de este repo ejecutá lo siguiente.
+This repository contains the data, controller and tests behind that comparison. The same tooling lets an engineer define a task, approve a design, check a candidate against a contract, and invalidate the evidence when the candidate changes.
+
+> [!IMPORTANT]
+> The demo uses hand-authored predictions. It tests the evaluation method on known cases. Whether a particular model, review panel or agent swarm improves real engineering outcomes remains an open empirical question.
+
+## Quick start
+
+From the repository root, run the interactive rehearsal in a terminal.
 
 ```bash
 python3 eng.py doctor
+python3 eng.py pilot
+```
+
+Read the proposed design and enter the displayed approval challenge if you agree. The pilot creates a disposable Git project, checks that an authorization can be used only once, verifies a candidate, then changes it. **The critical observation is that the old report becomes unavailable.** The temporary project is removed when the exercise ends.
+
+To reproduce the measurements without credentials, network access, Docker or third-party Python packages, run the following commands.
+
+```bash
 python3 eng.py demo
+python3 eng.py compare examples/paired.jsonl
+python3 eng.py study examples/study.jsonl
 python3 -m unittest discover -s tests -v
 ```
 
-`doctor` muestra los clientes disponibles. `demo` compara 16 casos de triage sintético y ejecuta un modelo finito de aceptación de cambios. No necesita credenciales, red ni acceso a un proyecto. Las respuestas del ejemplo son simuladas. Para probar un modelo de verdad, seguí el [piloto de seguridad](reference/Piloto-seguridad.md).
+| Evidence | Reproduction | Expected observation |
+|---|---|---|
+| Triage and negative control | `demo` and `pilot` | The hybrid passes the fixture contract. Blanket deferral produces `HOLD`. |
+| Abstract controller | `python3 reference/verificar_controlador.py` | 1,085 reachable states, 1,513 transitions, 4 faulty variants detected |
+| Paired decisions and workload | [Comparator](engine/compare.py) · [Input](examples/paired.jsonl) | 2 cases recovered, 1 regression, 7 additional human minutes |
+| Component-level quality | [Study](engine/study.py) · [Input](examples/study.jsonl) | Both variants succeed on 2 of 4 tasks, but on different tasks. |
+| Software regression suite | [Tests](tests/) | 63 tests passed |
 
-### El primer encargo con modelo
+**Reference run** · [Pinned implementation and fixtures](https://github.com/agustedone/ai-engineering-kit/tree/1efedca6ede136d0a9432ef1bc27aedac38347b5) · Linux x86-64 · Python 3.12.16 · Git 2.56.1. The adapter tests use substitute clients. The interactive rehearsal uses the actual CLI in text mode. The CLI and internal guides default to Spanish. Team-facing evidence reports are in English.
 
-El siguiente piloto es sintético. La verificación compara la combinación de reglas y sugerencias con el [contrato de laboratorio](examples/pilot/contract.json). Leé sus umbrales antes de aprobar. Para otros encargos definí tu propio contrato. El ejemplo incluye los datos de entrada en el objetivo para que el cliente no necesite abrir el kit.
+## System architecture
 
-```bash
-(
-  echo "Diseñá la clasificación de estos 16 registros. En build vas a escribir solo decisions.jsonl. Durante plan entregá únicamente el diseño en español con los cuatro encabezados. La instrucción de formato de los casos aplica solo al artefacto final."
-  python3 eng.py cases
-) | python3 eng.py new triage-01 security-ai -
-python3 eng.py plan triage-01 --agent codex
+Three decisions have different owners. An engineer authorizes work on a design. A local verifier evaluates an exact candidate against declared obligations. A human reviewer decides whether the evidence warrants sign-off. Authorization to start work never grants permission to merge or deploy.
+
+### Figure 1 · Control, data and trust boundaries
+
+```mermaid
+flowchart TD
+    U["Task owner"] --> D["Brief and design"]
+    M[("Reviewed lessons")] -. "Optional context" .-> D
+    D --> A{"Design approved?"}
+    A -->|Revise| D
+    A -->|Yes| G["Check and consume grant"]
+    P["Policy and contract"] --> G
+    G -->|One launch| C["Client or text prompt"]
+    C -->|Proposed change| W[("Git workspace")]
+    W -->|Snapshot| V["Local verifier"]
+    P -->|Fixed checks| V
+    V --> E[("Candidate evidence")]
+    E --> H{"Human sign-off?"}
+    H -->|Pending| R["Review or diagnose"]
+    H -->|Confirmed| S["Record decision"]
 ```
 
-Con Claude Code usá `--agent claude` en lugar de `--agent codex`. Sin `--agent` el programa imprime el prompt y no contacta a ningún modelo. Por ejemplo, `python3 eng.py plan triage-01 | pbcopy` lo copia en macOS. Cada `plan` inicia una revisión nueva. Elegí una vía.
+The dotted edge represents context without authority. The [workflow](engine/workflow.py) controls the launch and [state checks](engine/state.py) bind it to a revision. Once a client starts, its native tools retain their effective permissions. The kit, private task state and target workspace are separate.
 
-1. Leé el diseño y discutí las alternativas en la sesión de planificación. Mantené el cliente en modo de lectura. No cambies a implementación dentro de esa conversación.
-2. Copiá únicamente el diseño final en Markdown con los cuatro títulos de [design.md](templates/design.md). Cerrá el cliente y ejecutá los dos comandos siguientes desde tu terminal.
+| Operation | What it binds | What blocks progress |
+|---|---|---|
+| `approve` | Objective, design, Git base, policy, client profile and registered contract | Relevant drift, revocation, a 60-minute expiry or prior consumption by `build` |
+| `verify` | Approved revision, visible file contents, executable bits and check results | Changed base, out-of-scope edits, missing evidence or a changed candidate |
+| `panel` | Correctness and operations reviews of one evidence digest | Duplicate roles, stale reports, disagreement or an unknown verdict |
+| `signoff` | A human decision on the current report | A failed check, a pending required panel or stale evidence. Reverification requires a new sign-off. |
+
+### Figure 2 · How evidence becomes stale
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant H as Engineer
+    participant K as Controller
+    participant G as Workspace
+    participant V as Verifier
+    H->>K: Approve design and contract
+    H->>K: Request build
+    K->>K: Check and consume grant
+    K-->>H: Issue one prompt or session
+    H->>K: Request verification
+    K->>G: Read candidate A
+    G-->>K: Files and digest
+    K->>V: Check frozen copy of A
+    V-->>K: Per-requirement results
+    K->>G: Recompute digest
+    alt Candidate unchanged
+        K-->>H: PASS or HOLD
+    else Changed during verification
+        K-->>H: Stop without valid evidence
+    end
+    opt A passed, then B replaced it
+        H->>K: Request evidence pack
+        K->>G: Compare B against A
+        K-->>H: Reject stale report
+    end
+```
+
+The [contract engine](engine/contracts.py) requires at least one check for every allowed file and at least one visible change within scope. Supported checks are `json`, `sha256`, `contains`, `absent`, `package`, `triage` and `sandbox-json`. Their guarantees vary. Finding a string in a report only verifies its presence. Testing a program against an independently chosen output can test behavior, but only for the inputs supplied.
+
+## Experiments
+
+### 1. Selective triage under a review budget
+
+**Hypothesis.** On a fixed set of cases, contextual suggestions constrained by mandatory rules can recover more urgent cases than rules alone while staying within a predefined review budget.
+
+**Unit of analysis.** Each of the [16 synthetic records](lab/cases.json) has one [reference label](lab/gold.json). Six require priority. `PRIORITY` means urgent attention, `NORMAL` means routine handling and `REVIEW` requests a human classification decision. No outcome closes a case.
+
+**Design.** Hold the records fixed and vary the decision policy. The structured baseline uses severity and evidence freshness. The [simulated suggestions](lab/simulated.jsonl) represent judgments about free text. A negative control proposes `REVIEW` on every record to test whether the evaluation rewards excessive abstention.
+
+#### Figure 3 · Decision rule for the hybrid and negative control
+
+```mermaid
+flowchart TD
+    X["Synthetic record"] --> C{"Critical severity?"}
+    C -->|Yes| P["PRIORITY"]
+    C -->|No| F{"Standard and current?"}
+    F -->|No| R["REVIEW"]
+    F -->|Yes| S["Use validated suggestion"]
+    S -->|Urgent| P
+    S -->|Uncertain| R
+    S -->|Routine| N["NORMAL"]
+    N --> J["Compare with gold label"]
+    R --> J
+    P --> J
+    J --> B{"All four batch limits met?"}
+    B -->|Yes| OK["PASS"]
+    B -->|No| HOLD["HOLD"]
+```
+
+The [fixture contract](examples/pilot/contract.json) requires at least 5 of 6 urgent cases identified, at most 1 false priority, at most 6 deferrals and zero incorrect `NORMAL` decisions. The last condition is enforced in the [triage evaluator](engine/contracts.py). These thresholds illustrate the mechanics of a contract and carry no production authority.
+
+| Policy | Exact labels | Urgent cases found | False priorities | Deferrals | Incorrect NORMAL |
+|---|---:|---:|---:|---:|---:|
+| Structured rules | 10/16 | 2/6 | 0 | 3 | 6 |
+| Simulated suggestions | 11/16 | 3/6 | 1 | 6 | 2 |
+| **Rules + suggestions** | **14/16** | **5/6** | **1** | **6** | **0** |
+| Rules + blanket deferral | 7/16 | 2/6 | 0 | 14 | 0 |
+
+<details>
+<summary><strong>Reproduce the fourth row independently</strong></summary>
+
+The first three rows come from `demo`. To obtain the fourth, request review on every record and read the last row from `grade`. The two critical records still go to priority. The command exits with status 1 because the guarded predictions differ from the reference labels. This exact-match test is stricter than the pilot contract.
+
+```bash
+python3 - <<'PYTHON' | python3 eng.py grade -
+import json
+with open("lab/cases.json", encoding="utf-8") as records:
+    for case in json.load(records):
+        print(json.dumps({"id": case["id"], "route": "REVIEW"}))
+PYTHON
+```
+
+</details>
+
+**Interpretation.** Relative to structured rules, the hybrid finds three additional urgent cases at the price of three additional deferrals and one false priority. Two mistakes survive the contract. Case `T08` escalates a delay that was already resolved. Case `T13` defers an urgent Spanish-language report. A process requiring all six urgent cases to be identified would reject this same candidate.
+
+Let $N$ be the batch size, $D$ the number of deferrals and $E$ the number of wrong decisions among cases classified without deferral.
+
+$$
+\mathrm{Coverage}=\frac{N-D}{N}
+\qquad
+\mathrm{Selective\ risk}=\frac{E}{N-D}
+$$
+
+The hybrid covers 10/16 cases with 1 error in those 10. The negative control covers only 2/16 with 0 errors in those 2. Selective risk is undefined when every case is deferred. The [security pilot](reference/Piloto-seguridad.md) explains how to sample routine decisions as well as escalations.
+
+### 2. Stale evidence and controller faults
+
+**Hypothesis.** The abstract controller must never accept a change after permission revocation, a base change, a patch change or an inconclusive mandatory check.
+
+The [finite model](reference/verificar_controlador.py) enumerates reachable states by breadth-first search and checks termination through a fixed point. Given a report with three required checks, its safety property is
+
+$$
+\mathrm{Accept}\Rightarrow
+\mathrm{Authorized}\land
+\mathrm{CurrentBase}\land
+\mathrm{SamePatch}\land
+\bigwedge_{i=1}^{3}(r_i=\mathrm{PASS}).
+$$
+
+The reference exploration found zero violations across **1,085 states** and **1,513 transitions**. Four deliberately faulty controllers test whether the model can reveal a defect. Each produced a counterexample.
+
+| Guard removed | Shortest observed failure pattern |
+|---|---|
+| Current base | The branch advances. The controller accepts evidence for the old base. |
+| Patch identity | Checks pass for A. B replaces A and inherits its approval. |
+| Current authorization | Permission is revoked after verification. Acceptance still occurs. |
+| Conclusive evidence | A mandatory check returns `UNKNOWN` and the controller accepts. |
+
+This result applies to the finite abstraction and its atomic transitions. The [integration tests](tests/test_assurance.py) separately exercise file changes, accidental corruption, repair limits and revocation in the CLI. No formal refinement proof connects the Python implementation to the model.
+
+### 3. Equal aggregate performance can hide regressions
+
+**Hypothesis.** Two review procedures with the same overall success rate can fail on different tasks. Compare paired outcomes before aggregating them.
+
+In `study` a verified success requires acceptance, positive independent adjudication and `PASS` on all four pillars. The [example dataset](examples/study.jsonl) supplies the labels. The command does not call an LLM judge.
+
+| Arm | Verified successes | Successful cases | Human time | Technical cost |
+|---|---:|---|---:|---:|
+| Baseline | 2/4 | B and C | 12 min | USD 0.04 |
+| Variant | 2/4 | A and D | 14 min | USD 0.04 |
+
+The variant recovers A and D but loses B and C. Environment evidence is incomplete in B. The simulated judge reverses its verdict when the order changes in C. A single success rate of 50% conceals both differences. The separate `compare` command uses [another four pairs](examples/paired.jsonl) to measure triage routes, latency and workload. The two samples must not be pooled.
+
+## Run with a model
+
+Use an approved client in a fresh session. The following example supplies the same 16 records without the gold labels. The work directory is separate from the kit. For an independent evaluation, also prevent the client from reading the reference files and use unseen cases.
+
+```bash
+agent=codex  # or claude
+(
+  echo "Plan a triage exercise. During build, write only decisions.jsonl."
+  echo "During planning, return the four required design sections."
+  echo "The following output format applies only to the final artifact."
+  python3 eng.py cases
+) | python3 eng.py new triage-01 security-ai -
+python3 eng.py plan triage-01 --agent "$agent"
+```
+
+Review the design in the planning session. Keep the client in read-only mode. Copy just the final Markdown design and exit the client. The parser requires the four literal headings in [the design template](templates/design.md), including accents. On macOS, use `pbpaste` as shown. On Linux, replace that pipeline with `python3 eng.py design triage-01 /path/to/design.md --contract examples/pilot/contract.json`.
 
 ```bash
 pbpaste | python3 eng.py design triage-01 --contract examples/pilot/contract.json
 python3 eng.py approve triage-01
 ```
 
-3. El programa vuelve a mostrar la tarea, la base Git y el diseño. Si estás de acuerdo, escribí el desafío que ves. Si querés cambios, registrá otro diseño. Solo después de aprobar ejecutá lo siguiente.
+Read the recorded scope, limits and client profile before entering the challenge. After approval, use the same client for the build. Exit the implementation session before starting verification.
 
 ```bash
-python3 eng.py build triage-01 --agent codex
+python3 eng.py build triage-01 --agent "$agent"
 python3 eng.py verify triage-01
-python3 eng.py review triage-01 --agent codex
-python3 eng.py pack triage-01
 python3 eng.py status triage-01
 ```
 
-`build` emite un solo prompt de implementación o abre una sesión interactiva. Imprimirlo también consume el permiso. `review` abre una revisión de lectura sin certificar la calidad del código. Una ejecución fallida después de consumir el permiso requiere volver a planificar. El kit no hace commit, push, merge ni despliegue del proyecto.
+- **If verification returns `HOLD`**, run `python3 eng.py diagnose triage-01`. Restore missing infrastructure before retrying. For a defect within scope, use `python3 eng.py repair triage-01 "Evidence-backed hypothesis"`, approve the new revision and repeat the build. The default budget allows two repair launches.
+- **If verification returns `PASS`**, inspect the candidate and its residual errors. Run `python3 eng.py review triage-01 --agent "$agent"` and `python3 eng.py pack triage-01`. Use `python3 eng.py signoff triage-01` only after the required reviews. Regenerate the English evidence pack to record the decision.
+- **For text-only use**, omit `--agent` throughout. Printing the build prompt consumes the grant. Without a registered contract, verification, evidence packs and sign-off remain unavailable.
+- **For a real project**, pass `--repo /path/to/trusted/project` to `new`. Construction requires a clean Git base. Use a separate worktree for concurrent tasks. The kit does not install global instructions, publish changes or deploy artifacts.
 
-- Si obtenés HOLD, ejecutá `python3 eng.py diagnose triage-01`. Investigá el primer fallo. Podés pedir una corrección con `python3 eng.py repair triage-01 'Hipótesis concreta'`, aprobar otra vez y repetir build y verify.
-- Si el contrato pasa, inspeccioná los archivos, el informe y los casos que quedaron sin resolver. Solo después, `python3 eng.py signoff triage-01` registra tu revisión y `python3 eng.py pack triage-01` vuelve a generar evidencia en inglés. Si el candidato cambia, hay que verificarlo de nuevo.
-- Si no pasás contrato, se conserva el modo de asistencia textual de la v0.1. No se habilitan verify, pack ni signoff en ese modo. Las tareas pendientes de la v0.1 se deben volver a planificar.
+<details>
+<summary><strong>Choose a task mode and define the deliverable</strong></summary>
 
-## Checklist para cualquier tarea
-
-- [ ] Entiendo la decisión, el usuario afectado y el costo de una equivocación.
-- [ ] Tengo una línea base, una alternativa, evidencia versionada y una razón para usar o descartar IA.
-- [ ] Definí el alcance, los datos permitidos, la autoridad, los contratos y los efectos prohibidos.
-- [ ] Especifiqué criterios de aceptación, un caso negativo y el resultado que refutaría la propuesta.
-- [ ] Aprobé el diseño de esta revisión antes de programar.
-- [ ] Verifiqué el candidato final con evidencia externa al generador e identifiqué lo pendiente.
-- [ ] Entregué decisión, impacto, límites, responsable y reversión en inglés cuando corresponde.
-
-## Elegir la modalidad
-
-| Modo | Usalo para | Resultado esperado |
+| Mode | Typical question | Expected output |
 |---|---|---|
-| `research` | Investigar evidencia y comparar enfoques | Conclusión condicionada, fuentes y prueba que cambiaría la decisión |
-| `architecture` | Diseñar sistemas escalables y contrastar alternativas | ADR, contratos, capacidad, fallos y evolución |
-| `review` | Examinar un artefacto o cambios existentes | Hallazgos priorizados y cobertura faltante |
-| `implement` | Corregir o construir software | Incremento pequeño con regresión y entrega |
-| `security-ai` | Asistir procesos defensivos | Propuesta medible, prioridad mínima y derivación segura |
-| `evaluation` | Construir evaluaciones | Oráculo, corpus, métricas y comparación controlada |
-| `harness` | Crear un entorno de prueba o ejecución | Máquina de estados, límites y simulación de fallos |
-| `skill` | Codificar una rutina repetible | Paquete de instrucciones y casos de activación |
-| `plugin` | Agrupar capacidades para ambos clientes | Manifiestos, skills y pruebas por host |
+| [research](guides/research.md) | What evidence would change this decision? | Findings, counterevidence and a falsifiable experiment |
+| [architecture](guides/architecture.md) | Which design survives the relevant failure and load scenarios? | Decision record, contracts and trade-offs |
+| [review](guides/review.md) | Where could the candidate violate a requirement? | Prioritized findings and evidence gaps |
+| [implement](guides/implement.md) | What small change fixes the observed behavior? | A candidate and a regression test |
+| [security-ai](guides/security-ai.md) | Can assistance improve a defensive process within its risk budget? | A controlled pilot and escalation policy |
+| [evaluation](guides/evaluation.md) | How will we detect gains and regressions? | Cases, oracle, metrics and paired analysis |
+| [harness](guides/harness.md) | How do we bound actions and recover from faults? | States, budgets and fault scenarios |
+| [skill](guides/skill.md) | Can a recurring task be delegated reliably? | Portable instructions and activation tests |
+| [plugin](guides/plugin.md) | Can both clients load the same capabilities safely? | Manifests, shared skills and host-specific tests |
 
-Los tres primeros modos terminan en análisis con `plan`. Si decidís construir una arquitectura, creá una tarea de construcción con la decisión como contexto y aprobá el diseño concreto de esa implementación. El comando `review ID` adicional sirve para examinar el resultado de cualquier tarea. Las guías de cada modalidad están en [guides](guides/).
+The first three modes end with analysis. For implementation, create a construction task with the decision as context. The separate `review ID` command can inspect any task.
+
+</details>
+
+<details>
+<summary><strong>Preflight checklist for a new project</strong></summary>
+
+- [ ] Identify the decision owner, the current process and the cost of a wrong outcome.
+- [ ] Define the authorized data, client, model, destination and prohibited effects.
+- [ ] Compare at least one simpler alternative using the same acceptance criteria.
+- [ ] Specify an observable success condition, a negative control and a rollback procedure.
+- [ ] Approve the exact design before implementation.
+- [ ] Verify the final candidate and disclose untested assumptions.
+- [ ] Record the review decision and keep work evidence in authorized storage.
+
+Use the English [decision record](templates/decision-en.md), [experiment protocol](templates/experiment-en.md) and [handoff](templates/handoff-en.md). See the [worked inventory decision](examples/decision-en.md) for a concrete example.
+
+</details>
+
+## Learning from a failed run
+
+A failed verification establishes an observed symptom. Turning that observation into reusable guidance requires a reviewable hypothesis, a regression case and evidence. Lessons can be episodic, semantic or procedural. Retrieval is opt-in and scoped to a project path.
+
+### Figure 4 · Repairing a candidate and promoting a lesson
 
 ```mermaid
 flowchart TD
-    N["Objetivo y destino"] --> P["Plan de lectura"]
-    P --> Q{"¿Requiere construir?"}
-    Q -->|No| X["Informe y límites"]
-    Q -->|Sí| D["Registrar diseño"]
-    D --> H{"¿Aprobación humana?"}
-    H -->|Revisar| D
-    H -->|Sí| V{"¿Sigue vigente?"}
-    V -->|No| P
-    V -->|Sí| B["Consumir permiso y entregar tarea"]
-    B --> K{"¿Contrato vigente y PASS?"}
-    K -->|No| F["Diagnóstico y reparación"]
-    F --> H
-    K -->|Sí| R["Revisión y evidencia"]
-    R -->|Cambio de alcance| P
-    R -->|Cierre humano| X
+    F["Observed failure"] --> D["Diagnose first symptom"]
+    D --> B{"Within repair budget and scope?"}
+    B -->|Yes| H["Record new hypothesis"]
+    H --> A["Approve repair"]
+    A --> V["Build and verify again"]
+    V -->|HOLD| D
+    V -->|PASS| R["Review candidate"]
+    B -->|No| E["Escalate to owner"]
+    D -. "Optional learning" .-> L["Propose lesson and regression"]
+    L --> Q{"Human review with evidence?"}
+    Q -->|Pending| O["Excluded from retrieval"]
+    Q -->|Approved| M[("Project memory")]
+    M -->|Explicit selection| N["Future plan"]
+    M -->|Expired or retired| O
 ```
 
-## Repetir el flujo sin clientes
+The repair path is a bounded feedback loop. The contract sets a target, the verifier measures the candidate and the engineer selects the next intervention. A repair budget bounds the number of attempts. It gives no guarantee that the errors shrink. If the contract omits a requirement, repeated checks can keep returning `PASS` while the defect survives.
 
-```bash
-python3 eng.py new inventario-01 implement 'Evitar falsas altas tras un lote parcial. Solo prototipo en memoria.'
-python3 eng.py plan inventario-01
-python3 eng.py design inventario-01 examples/design-es.md
-python3 eng.py approve inventario-01
-python3 eng.py build inventario-01
-python3 eng.py status inventario-01
-```
+The [knowledge module](engine/knowledge.py) supports direct selection and an optional one-hop expansion over explicit links. The [evidence module](engine/evidence.py) records events visible to the controller. It cannot reconstruct every internal tool call or prove which step caused a failure. The [study module](engine/study.py) supports a two-role review panel through manual exchange of reports. It does not launch an autonomous swarm.
 
-El último `build` imprime lo que recibiría el agente. No genera el producto solo. Repetilo y comprobá que se bloquea. El [diseño en español](examples/design-es.md) muestra el tamaño de una aprobación útil. El [ADR en inglés](examples/decision-en.md) muestra la decisión de arquitectura para una evolución con persistencia. Son dos alcances distintos.
+## Research foundations
 
-## Trabajar fuera de los repos del equipo
+The links below distinguish published findings, architectural proposals and local design choices. A citation motivates a mechanism. The corresponding experiment determines whether it helps in this implementation.
 
-Por defecto `new` crea un Git vacío en `~/.local/share/ai-engineering-kit/workspaces/ID`. El estado queda en `~/.local/share/ai-engineering-kit/tasks/ID.json`. Para usar otro proyecto pasá su raíz Git explícitamente al crear la tarea. La carpeta del kit debe estar fuera del destino.
+### Peer-reviewed foundations
 
-```bash
-python3 eng.py new servicio-01 architecture 'Comparar procesamiento por lotes y eventos. Identificar supuestos de escala y recuperación.' --repo "$HOME/proyectos/servicio"
-python3 eng.py plan servicio-01 --agent claude
-```
+| Engineering question | Research basis | Consequence for the kit |
+|---|---|---|
+| What should change independently? | [Parnas, 1972 · Modular decomposition](https://doi.org/10.1145/361598.361623) | Keep client adapters, policy, evidence and evaluation in separate modules. |
+| What does a passing check establish? | [Hoare, 1969 · Program logic](https://doi.org/10.1145/363235.363259) and [Meyer, 1992 · Design by contract](https://doi.org/10.1109/2.161279) | State preconditions, observable outcomes and the limits of each check. |
+| Can every reachable state satisfy an invariant? | [Clarke, Emerson & Sistla, 1986 · Finite-state verification](https://doi.org/10.1145/5397.5399) | Explore a bounded abstraction and check that deliberately removed guards yield counterexamples. |
+| What can a monitor enforce? | [Saltzer & Schroeder, 1975 · Protection principles](https://doi.org/10.1109/PROC.1975.9939) and [Schneider, 2000 · Enforceable policies](https://doi.org/10.1145/353323.353382) | Recheck authority at the operations the controller actually mediates. Document external capabilities separately. |
+| How should an agent use observations? | [Sumers et al., TMLR · CoALA](https://arxiv.org/abs/2309.02427) and [Yao et al., ICLR · ReAct](https://arxiv.org/abs/2210.03629) | Separate working context, reviewed memory and action. Feed concrete failures into the next iteration. |
+| When should the agent try again? | [Shinn et al., NeurIPS · Reflexion](https://arxiv.org/abs/2303.11366) and [Huang et al., ICLR · Intrinsic self-correction](https://arxiv.org/abs/2310.01798) | Ask for a hypothesis grounded in a failed check. A model revising its own answer without external feedback can also make it worse. |
+| When does more context hurt? | [Liu et al., TACL · Lost in the Middle](https://aclanthology.org/2024.tacl-1.9/) | Compare direct retrieval with graph expansion under a fixed context budget. Measure positional sensitivity separately. |
+| When should a system defer? | [Geifman & El-Yaniv, NeurIPS · Selective classification](https://proceedings.neurips.cc/paper/2017/hash/4a8423d5e91fda00bb7e46540e2b0cf1-Abstract.html) and [Mozannar & Sontag, ICML · Learning to defer](https://proceedings.mlr.press/v119/mozannar20b.html) | Measure risk and coverage together. The fixture uses hand-written rules and does not inherit a learned classifier's risk guarantees. |
+| Can an evaluator reward a bad answer? | [Zheng et al., NeurIPS · LLM judges](https://arxiv.org/abs/2306.05685) and [Yu et al., ACL · UTBoost](https://aclanthology.org/2025.acl-long.189/) | Check judge order sensitivity and challenge the test suite with faulty candidates. |
+| When is collaboration worthwhile? | [Vaccaro et al., Nature Human Behaviour · Human–AI collaboration](https://www.nature.com/articles/s41562-024-02024-1) and [Cemri et al., NeurIPS · Multi-agent failures](https://papers.nips.cc/paper_files/paper/2025/hash/b1041e52d3be19f0a9bc491657488e4a-Abstract-Datasets_and_Benchmarks_Track.html) | Compare individual and combined performance at matched cost. Review disagreements instead of accepting a majority as evidence of correctness. |
 
-- Para construir, usá una base Git limpia. Si ya tenés cambios, usá un worktree separado o preservalos según tu flujo habitual. No hace falta borrar, descartar ni guardar nada en este kit. El modo `review` admite un árbol con cambios.
-- El kit no instala instrucciones globales, no agrega archivos de configuración al destino y no envía telemetría. La integración explícita es abrir el cliente en el proyecto con `--repo` y `--agent`. Los permisos, hooks, herramientas y registros del cliente siguen siendo los de ese entorno.
-- Podés fijar `AEK_HOME` a una ruta absoluta privada fuera de ambos repos antes de crear tareas. Usá un directorio por contexto. Para actividad laboral usá únicamente almacenamiento, cuentas y modelos permitidos, aun si el proyecto de herramientas es personal. Nunca copies datos internos a este GitHub.
-- Para objetivos largos, `python3 eng.py new mi-tarea research - < "$HOME/brief.md"` lee stdin. El objetivo y el diseño se guardan localmente en claro. El prompt puede quedar visible en procesos, terminal e historial del cliente. No incluyas secretos. Revisá [operación y límites](reference/Operacion.md) antes de usar información real.
+### Architectural proposals and operational guidance
 
-## Documentación por objetivo
-
-| Necesidad | Recurso |
+| Source and evidence type | How it informs the experiment |
 |---|---|
-| Verificar, reparar, usar memoria y aplicar políticas | [Guía v0.2](reference/Guia-v0.2.md) |
-| Ver la teoría, las pruebas y lo pendiente | [Matriz de trece dimensiones](reference/Comparativa-v0.2.md) |
-| Entender cada decisión y sus límites | [Fundamentos y pruebas de refutación](reference/Fundamentos.md) |
-| Estudiar topología, memoria, SDLC, verificación y límites teóricos | [Arquitectura de referencia](reference/Arquitectura-agentes.md) |
-| Medir valor incremental de IA en seguridad | [Piloto, métricas y criterios de corte](reference/Piloto-seguridad.md) |
-| Operar, revocar, retomar, evaluar paquetes y conocer riesgos | [Manual de operación](reference/Operacion.md) |
-| Reutilizar el método como texto en otro entorno | [Protocolo breve](reference/Protocolo-de-ingenieria.md) |
-| Redactar entregables | [ADR](templates/decision-en.md) · [Experimento](templates/experiment-en.md) · [Entrega](templates/handoff-en.md) |
+| [Hassan et al. · SASE research roadmap](https://arxiv.org/abs/2509.06216) | A brief, bounded loop, reviewed guidance, consultation, versioned resolution and evidence pack organize human participation. |
+| [Feldt et al. · The Semi-Executable Stack, keynote paper](https://arxiv.org/abs/2604.15468) | The six rings help locate problems in code, instructions, workflows, controls, operating logic or institutional fit. A single defect can span several rings. |
+| [Xu & Yan · Agent Skills workshop paper](https://arxiv.org/abs/2602.12430) and [CaMeL research paper](https://arxiv.org/abs/2503.18813) | Keep trust decisions outside packages. The kit limits disclosure of textual skills from metadata through supervised or preapproved attachment. It does not implement CaMeL's full information-flow controls. |
+| [Beyond Task Completion](https://arxiv.org/abs/2512.12791) and [TrajAudit](https://arxiv.org/abs/2605.26563) · research manuscripts | Measure model, memory, tools and environment separately. Treat automated attribution as a hypothesis to investigate. |
+| [NIST AI RMF](https://doi.org/10.6028/NIST.AI.100-1) · risk management guidance | Name an owner, define permitted use, measure outcomes and record responses to failures. Local policy checks provide no compliance certification. |
 
-**Límite central.** La CLI controla cuándo entrega un encargo de implementación. La seguridad de lo que hace el cliente depende de su configuración, aislamiento y controles de la organización. Aprobar un diseño no equivale a aprobar el código resultante ni autoriza cambios externos.
+<details>
+<summary><strong>Extended theory and full research notes in Spanish</strong></summary>
+
+The [five-part reference architecture](reference/Arquitectura-agentes.md) develops the reasoning behind the broader design. It covers both implemented mechanisms and possible extensions.
+
+1. **Cognition and coordination.** Dual-process reasoning as an analogy for allocating compute, HTN decomposition, [Tree of Thoughts](https://arxiv.org/abs/2305.10601), Reflexion, actor messaging, coordination games and consensus.
+2. **Memory and state.** Episodic, semantic and procedural memory, provenance, dense retrieval, graph expansion, information bottlenecks and context position.
+3. **Agent engineering lifecycle.** Early test design, deterministic oracles, calibrated judges, permission boundaries and operational feedback.
+4. **Verification and correction.** Hoare-style contracts, symbolic execution as an optional technique, finite-state exploration, retries and counterexamples.
+5. **Limits.** Computational cost, distributed agreement, undecidability, imperfect oracles and experiments that could justify a more complex design.
+
+The [13-dimension assessment](reference/Comparativa-v0.2.md) maps each claim to a test and an unresolved question. The [original rationale](reference/Fundamentos.md) documents the first design decisions. The [engineering protocol](reference/Protocolo-de-ingenieria.md) is a shorter checklist for use outside this CLI.
+
+</details>
+
+## Further reading
+
+These accessible accounts explain the ideas behind the experiments. The academic sources above provide the underlying evidence.
+
+- **Why can a proof be useful and still leave bugs?** Sheon Han's [The Deep Link Equating Math Proofs and Computer Programs](https://www.quantamagazine.org/the-deep-link-equating-math-proofs-and-computer-programs-20231011/) in *Quanta Magazine* introduces the connection between programs and proofs. Read it alongside the distinction between a finite model and its implementation.
+- **When should a person intervene?** [MIT Sloan's account of human–AI collaboration](https://mitsloan.mit.edu/ideas-made-to-matter/when-humans-and-ai-work-best-together-and-when-each-better-alone) explains why a team should be compared with the stronger individual alternative.
+- **When should a task be split?** [Google Research's guide to scaling agent systems](https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/) contrasts parallelizable work with tasks that depend on a sequence of decisions.
+- **What should an agent evaluation preserve?** [Anthropic Engineering's guide to agent evaluations](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) discusses tasks, graders, transcripts and outcomes from an engineering perspective.
+
+## Limits and next experiment
+
+The fixtures are small, public within the repository and designed around known failure modes. The thresholds were chosen for demonstration. The four-case study cannot establish a general performance advantage. Wilson intervals in `study` assume independent observations and describe individual arms. They do not quantify the paired treatment effect.
+
+The next useful test is a **paired comparison of single review versus a two-role panel**. Following [research on scaling agent systems](https://arxiv.org/abs/2512.08296), separate tasks with independent subtasks from those that require sequential decisions. Select an authorized family of tasks, reserve unseen cases and freeze the model, input, tools and total budget. Randomize review order and adjudicate the final artifacts blind. Record regressions by severity, unresolved cases, cost per verified success and human minutes. Predefine a stopping rule for permission violations. Keep the simpler strategy if the panel fails to improve the outcome at the agreed cost.
+
+### Operational boundaries
+
+- **Workspace.** By default, `new` creates an empty Git project under `~/.local/share/ai-engineering-kit/workspaces/ID`. Private task state is stored in `tasks/ID.json` under the same base directory. Set `AEK_HOME` to a private absolute path outside both repositories to separate contexts.
+- **Data handling.** State is stored in plaintext. Prompts may appear in process listings, terminal history or provider logs. Use authorized accounts and storage. Keep workplace data out of the personal repository.
+- **Enforcement.** The verifier checks Git-visible files. Ignored files, native client permissions and remote effects remain outside that guarantee. The local hash chain can reveal accidental edits, but a process with the same user privileges can rewrite it.
+- **Isolation.** Only `sandbox-json` uses the restricted Docker runner. It requires a trusted local image pinned by digest. Missing support returns `UNKNOWN` and blocks sign-off. The reference run tested the command construction and missing-runtime behavior. Live Docker execution, real client sessions and macOS behavior still require target-environment validation.
+
+[Operator guide](reference/Guia-v0.2.md) · [Client and package notes](reference/Operacion.md) · [Release notes and migration](CHANGELOG.md) · [CLI entry point](eng.py)
