@@ -1,0 +1,6 @@
+{
+  "allow": ["decisions.jsonl"],
+  "checks": [
+    {"id":"triage-synthetic", "kind":"triage", "path":"decisions.jsonl", "min_priority":5, "max_review":6, "max_false_priority":1}
+  ]
+}

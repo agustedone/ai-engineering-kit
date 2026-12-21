@@ -15,7 +15,7 @@ ROOT = state.ROOT
 DESIGN = ROOT / "examples/design-es.md"
 
 
-class WorkflowTest(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -45,7 +45,7 @@ class WorkflowTest(unittest.TestCase):
                                 input=data, capture_output=True, text=True, cwd=self.tmp, timeout=15)
         self.assertEqual(result.returncode, code, (args, result.stderr, result.stdout[:200]))
         self.assertNotIn("Traceback", result.stderr)
-        return result.stdout if code == 0 else result.stderr
+        return result.stdout if code in (0, 1) else result.stderr
 
     def read(self):
         return json.loads(self.state.read_text())
@@ -61,6 +61,15 @@ class WorkflowTest(unittest.TestCase):
                 patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=code):
             workflow.run(type("Args", (), {"command": "approve", "id": "a"})())
 
+    def fake(self, name, status=0):
+        path = self.bin / name
+        path.write_text("#!" + sys.executable + "\nimport json,os,sys\n"
+                        "print(json.dumps([sys.argv[1:], os.getcwd()]))\n"
+                        f"sys.exit({status})\n")
+        path.chmod(0o700)
+
+
+class WorkflowTest(Fixture):
     def test_no_apply_before_approval(self):
         self.start()
         self.cli("build", "a", code=2)
@@ -185,13 +194,6 @@ class WorkflowTest(unittest.TestCase):
             self.cli("build", "a", code=2)
             self.assertIn("otra operación", self.cli("plan", "a", code=2))
 
-    def fake(self, name, status=0):
-        path = self.bin / name
-        path.write_text("#!" + sys.executable + "\nimport json,os,sys\n"
-                        "print(json.dumps([sys.argv[1:], os.getcwd()]))\n"
-                        f"sys.exit({status})\n")
-        path.chmod(0o700)
-
     def test_adapters_without_shell_and_cwd(self):
         self.cli("new", "a", "security-ai", "$(echo SHOULD_NOT_EXPAND)", "--repo", self.target)
         for agent in ("codex", "claude"):
@@ -210,7 +212,8 @@ class WorkflowTest(unittest.TestCase):
 
     def test_failed_launch_consumes(self):
         self.start()
-        self.confirm()
         self.fake("claude", 3)
+        self.cli("design", "a", DESIGN, "--agent", "claude")
+        self.confirm()
         self.cli("build", "a", "--agent", "claude", code=3)
         self.cli("build", "a", code=2)

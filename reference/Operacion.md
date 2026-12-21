@@ -1,4 +1,6 @@
-# Operación y límites de la versión 0.1
+# Clientes, paquetes y operación cotidiana
+
+Para el flujo de verificación y las políticas vigentes, consultá [la guía v0.2](Guia-v0.2.md).
 
 ## Manejo cotidiano
 
@@ -19,8 +21,8 @@ Trabajá desde otra carpeta con `aek new informe-01 review 'Revisar compatibilid
 | Cancelar antes de arrancar | `aek revoke ID` anula el permiso pendiente. Para retomar, volvé a planificar. |
 | Examinar una tarea | `aek status ID` muestra destino, fase, historial y vigencia cuando corresponde. La huella completa es de integridad, no una credencial. |
 | Detener una sesión activa | Interrumpila en el cliente, inspeccioná el diff y reconciliá efectos. El bloqueo de tarea se mantiene durante la sesión interactiva. Revocar no deshace el trabajo iniciado. |
-| Corregir después de finalizar una sesión | Revisá el cambio. Para otro ciclo partí de una base limpia con un checkpoint local revisado en el proyecto o un worktree nuevo. La herramienta no decide qué guardar ni modifica el historial. |
-| Retención | El historial incluye fecha UTC, operación, revisión y huella. Conserva el diseño vigente y el objetivo, no transcripciones completas. No hay caducidad ni limpieza automática. Al cerrar el trabajo, aplicá la retención autorizada al JSON, workspace, historiales del cliente y copias de respaldo. No borres un workspace sin revisar su contenido. |
+| Corregir después de finalizar una sesión | Revisá el cambio. Con HOLD y contrato, usá repair y renová la aprobación. Para otro ciclo independiente partí de una base limpia con un checkpoint local revisado en el proyecto o un worktree nuevo. La herramienta no decide qué guardar ni modifica el historial. |
+| Retención | El historial incluye fecha UTC, operación, revisión y huella. Conserva objetivo, revisiones, consultas, propuestas y evidencia, sin transcripciones completas. No hay caducidad ni limpieza automática. Al cerrar el trabajo, aplicá la retención autorizada al JSON, workspace, historiales del cliente y copias de respaldo. No borres un workspace sin revisar su contenido. |
 
 Si `doctor` muestra que falta un cliente, podés seguir con texto. Si faltan Python o Git, usá los canales de software autorizados de tu máquina. Los mensajes de rechazo del kit salen por stderr con estado 2. Los clientes devuelven su código de salida. Un cliente que termina con cero no demuestra que la tarea esté bien resuelta.
 
@@ -61,7 +63,7 @@ Para Claude Code, una vez autorizado, contrastá el resultado con `claude plugin
 
 Documentación externa disponible en [Codex CLI](https://developers.openai.com/codex/cli/reference/), [Claude Code CLI](https://code.claude.com/docs/en/cli-reference), [Agent Skills](https://agentskills.io/specification), [OpenAI Plugins](https://developers.openai.com/plugins/build/plugins) y [Claude Code Plugins](https://code.claude.com/docs/en/plugins/manifest-reference).
 
-## Evidencia de la entrega inicial
+## Evidencia de los adaptadores
 
 Se probó la CLI en Linux con Python 3.12 y Git. La suite incluye clientes simulados que registran argumentos y carpeta de trabajo. Los controles de revisión, integración de modelos reales, permisos empresariales, costos y comportamiento sobre macOS necesitan verificación en el entorno autorizado. Ejecutá los tests tras cada actualización. Al cambiar el motor o la guía aplicable, volvé a planificar las tareas pendientes.
 

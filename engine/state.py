@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +70,7 @@ def git(path, *args):
                          env=env, cwd=path, capture_output=True, timeout=45)
     if run.returncode:
         raise ValueError(f"No se pudo ejecutar git {args[0]}. Revisá la raíz y el estado Git.")
-    return run.stdout.decode("utf-8", "replace").rstrip("\n")
+    return run.stdout.decode("utf-8").rstrip("\n")
 
 
 def snapshot(repo):
@@ -93,22 +94,49 @@ def rules(mode):
 
 def policy(mode):
     sources = [ROOT / "eng.py", *sorted((ROOT / "engine").glob("*.py"))]
+    sources.extend([ROOT / "lab/cases.json", ROOT / "lab/gold.json"])
     return digest([rules(mode), *[p.read_text(encoding="utf-8") for p in sources]])
 
 
-def event(data, action):
-    data["history"].append(dict(action=action, revision=data["revision"],
-                                time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                fingerprint=data.get("fingerprint")))
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def event(data, action, **fields):
+    history = data["history"]
+    item = dict(action=action, revision=data["revision"], time=now(),
+                fingerprint=data.get("fingerprint"), **fields,
+                previous=history[-1]["hash"] if history else None)
+    history.append({**item, "hash": digest(item)})
+
+
+def audit(data):
+    previous = None
+    for item in data["history"]:
+        if item["previous"] != previous or digest({k: v for k, v in item.items() if k != "hash"}) != item["hash"]:
+            raise ValueError("Historial inconsistente.")
+        previous = item["hash"]
+    return previous
+
+
+def seal(data):
+    return digest({k: v for k, v in data.items() if k != "_seal"})
 
 
 def store(path, data):
+    if data.get("schema") == 2:
+        data["_seal"] = seal(data)
     with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8",
                                      delete=False) as tmp:
         json.dump(data, tmp, ensure_ascii=False, indent=2)
         tmp.flush()
         os.fsync(tmp.fileno())
     os.replace(tmp.name, path)
+    fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 @contextmanager
@@ -116,7 +144,8 @@ def locked(name, create=False, target=None):
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name) or len(name) > 64:
         raise ValueError("ID de 1 a 64 caracteres, en minúsculas, números y guiones simples.")
     base = home()
-    if target and (base.is_relative_to(target) or target.is_relative_to(base / "tasks")):
+    if target and (base.is_relative_to(target) or
+                   target.is_relative_to(base) and not target.is_relative_to(base / "workspaces")):
         raise ValueError("No guardes el estado en el proyecto ni el proyecto en las tareas.")
     private(base)
     private(base / "tasks")
@@ -129,12 +158,21 @@ def locked(name, create=False, target=None):
         if path.is_symlink() or create == path.exists():
             raise ValueError("Tarea existente o ruta inválida." if create else "Tarea inexistente o inválida.")
         data = {} if create else json.loads(path.read_text(encoding="utf-8"))
-        if not create and (data["id"] != name or data["schema"] != 1):
+        if not create and (data["id"] != name or data["schema"] not in (1, 2)):
             raise ValueError("Identidad o versión de tarea incorrecta.")
+        if not create and data["schema"] == 1:
+            data.update(schema=2, governance=None, phase="legacy", legacy_history=data.pop("history"),
+                        history=[], grant=None, fingerprint=None)
+            event(data, "import-v1:replan-required")
+        elif not create:
+            if data.get("_seal") != seal(data):
+                raise ValueError("Estado alterado o incompleto.")
+            audit(data)
         yield path, data
 
 
-def init(name, mode, objective, repo):
+def init(name, mode, objective, repo, governance=None):
+    from .policy import load
     safe_text(objective, 6000)
     if repo:
         repo = repo.expanduser().resolve(strict=True)
@@ -143,13 +181,14 @@ def init(name, mode, objective, repo):
             raise ValueError("Usá un proyecto aparte del kit personal.")
         snapshot(repo)
     with locked(name, True, repo) as (path, data):
+        policy_item = load(governance, repo or home() / "workspaces" / name)
         if not repo:
             parent = home() / "workspaces"
             private(parent)
             repo = parent / name
             repo.mkdir(mode=0o700)
             git(repo, "init", "-q")
-        data.update(schema=1, id=name, mode=mode, objective=objective, repo=str(repo),
+        data.update(schema=2, governance=policy_item, id=name, mode=mode, objective=objective, repo=str(repo),
                     phase="new", revision=0, history=[], design="", fingerprint=None)
         event(data, "new")
         store(path, data)
@@ -157,20 +196,42 @@ def init(name, mode, objective, repo):
 
 
 def identity(data):
-    keys = ("id", "mode", "repo", "objective", "revision", "base", "policy", "design")
+    keys = ("id", "mode", "repo", "objective", "revision", "base", "policy", "design",
+            "profile", "contract", "manifest", "knowledge", "resolutions", "repair", "governance")
     return digest({key: data[key] for key in keys})
 
 
 def current(data):
+    from .knowledge import recheck
+    from .policy import fresh
+    fresh(data)
+    recheck(data)
     repo = Path(data["repo"])
+    if data.get("repair"):
+        from .contracts import candidate
+        if candidate(data)[0] != data["repair"]:
+            raise ValueError("Cambió el candidato a reparar.")
+        return
     if repo.resolve(strict=True) != repo or data["base"] != snapshot(repo):
         raise ValueError("Cambió la base Git. Revisá los cambios y volvé a planificar.")
     if data["base"]["dirty"]:
         raise ValueError("Implementar requiere planificar sobre una base limpia. Usá otro worktree.")
     if data["policy"] != policy(data["mode"]):
         raise ValueError("Cambió el kit. Volvé a planificar.")
+    if data["manifest"] is not None:
+        from .contracts import blobs
+        if blobs(repo)[0] != data["manifest"]:
+            raise ValueError("Cambió el contenido del proyecto.")
     if data["fingerprint"] != identity(data):
         raise ValueError("El diseño o los datos cambiaron. Volvé a planificar.")
+
+
+def confirm(label, fingerprint):
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise ValueError("Confirmá en tu terminal interactiva, sin redirecciones.")
+    challenge = label + " " + fingerprint[:10]
+    if input(f"Escribí {challenge} para confirmar > ") != challenge:
+        raise ValueError("Sin confirmación. Nada habilitado.")
 
 
 def approve(data):
@@ -178,14 +239,14 @@ def approve(data):
         raise ValueError("Se necesita un diseño pendiente en una modalidad de construcción.")
     current(data)
     valid_design(data["design"])
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
-        raise ValueError("Aprobá en tu terminal interactiva, sin redirecciones.")
-    challenge = "APROBAR " + data["fingerprint"][:10]
     print(data["id"], data["mode"], data["repo"], data["base"], sep="\n")
     print(data["objective"], data["design"], sep="\n\n")
-    if input(f"\nUna ejecución local. Escribí {challenge} para autorizarla > ") != challenge:
-        raise ValueError("Sin aprobación. Nada habilitado.")
+    print(json.dumps({k: data[k] for k in ("profile", "contract", "repair", "resolutions", "governance")}, indent=2))
+    print("Memoria local seleccionada", list(data["knowledge"]["notes"]))
+    print("Una emisión durante 60 minutos. El cliente interactivo conserva sus permisos externos.")
+    if not data["contract"]:
+        print("SIN CONTRATO. El kit no habilitará un informe PASS.")
+    confirm("APROBAR", data["fingerprint"])
     current(data)
-    data["phase"] = "approved"
-    data["grant"] = data["fingerprint"]
-    event(data, "approve")
+    data.update(phase="approved", grant=data["fingerprint"], expires=int(time.time())+3600)
+    event(data, "approve", expires=data["expires"])

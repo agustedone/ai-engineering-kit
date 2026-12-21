@@ -1,6 +1,6 @@
 # Qué respalda cada decisión y cómo ponerla en duda
 
-Esta es la trazabilidad de la versión 0.1. La [arquitectura de referencia](Arquitectura-agentes.md) estudia un sistema más amplio. Un mecanismo propuesto allí solo está implementado acá cuando se indica un módulo concreto. Un paper aporta evidencia bajo sus supuestos. La elección de este flujo personal y sus umbrales es una hipótesis de ingeniería.
+Esta es la trazabilidad histórica de la versión 0.1. Para el comportamiento actual, ver [comparativa v0.2](Comparativa-v0.2.md). La [arquitectura de referencia](Arquitectura-agentes.md) estudia un sistema más amplio. Un mecanismo propuesto allí solo está implementado acá cuando se indica un módulo concreto. Un paper aporta evidencia bajo sus supuestos. La elección de este flujo personal y sus umbrales es una hipótesis de ingeniería.
 
 ## 1. Contrato del flujo personal
 

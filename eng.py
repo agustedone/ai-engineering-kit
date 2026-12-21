@@ -6,18 +6,20 @@ import os
 import shutil
 import subprocess
 import sys
-from engine import state, workflow, lab, package, compare
+from engine import state, workflow, lab, package, compare, commands as advanced
 
 
 def parser():
     p = argparse.ArgumentParser(description="AI Engineering Kit · local, con aprobación humana")
-    p.add_argument("--version", action="version", version="0.1.0")
+    p.add_argument("--version", action="version", version="0.2.0")
     commands = p.add_subparsers(dest="command", required=True)
+    commands.add_parser("pilot", help="práctica interactiva de verificación sin red ni modelos")
     commands.add_parser("doctor", help="mostrar requisitos y clientes disponibles")
     new = commands.add_parser("new", help="registrar una tarea aislada o apuntar a una raíz Git")
     new.add_argument("id")
     new.add_argument("mode", choices=state.MODES)
     new.add_argument("objective", help="objetivo sin secretos, o - para leer de stdin")
+    new.add_argument("--policy", type=Path, help="política externa versionada opcional")
     new.add_argument("--repo", type=Path, help="directorio Git existente y de confianza")
     for action, desc in (("plan", "presentar el diseño o el análisis, invalida la aprobación previa"),
                          ("design", "registrar el diseño de un archivo o stdin"),
@@ -28,11 +30,18 @@ def parser():
                          ("review", "revisar sin modificar el proyecto")):
         op = commands.add_parser(action, help=desc)
         op.add_argument("id")
-        if action in ("plan", "build", "review"):
+        if action in ("plan", "build", "review", "design"):
+            op.add_argument("--model", help="modelo explícito del cliente")
             op.add_argument("--agent", choices=("codex", "claude"),
                             help="abrir cliente interactivo en vez de imprimir")
+        if action == "plan":
+            op.add_argument("--memory", action="append", default=[])
+            op.add_argument("--graph", action="store_true")
+            op.add_argument("--attach", action="store_true")
         if action == "design":
+            op.add_argument("--contract", type=Path)
             op.add_argument("file", type=Path, nargs="?")
+    advanced.extend(commands)
     commands.add_parser("demo", help="comparar reglas, muestras simuladas y control de evidencia")
     commands.add_parser("compare", help="comparar dos procesos sobre casos pareados").add_argument("file", type=Path)
     commands.add_parser("cases", help="imprimir el desafío de triage sin las respuestas")
@@ -43,16 +52,25 @@ def parser():
 
 def main():
     args = parser().parse_args()
+    if args.command == "pilot":
+        from engine import pilot
+        return pilot.run()
+    if args.command == "study":
+        import json
+        from engine import study
+        with args.file.open(encoding="utf-8") as stream:
+            print(json.dumps(study.analyze(stream), indent=2))
+        return 0
     if args.command == "doctor":
         print("Python", sys.version.split()[0], "· estado", state.home())
-        for executable in ("git", "codex", "claude"):
+        for executable in ("git", "codex", "claude", "docker"):
             print(executable, shutil.which(executable) or "ausente")
         for mode in state.MODES:
             state.policy(mode)
         return int(not shutil.which("git") or sys.version_info < (3, 10))
     if args.command == "new":
         objective = sys.stdin.read(6001) if args.objective == "-" else args.objective
-        state.init(args.id, args.mode, objective, args.repo)
+        state.init(args.id, args.mode, objective, args.repo, args.policy)
     elif args.command == "compare":
         compare.report(args.file)
     elif args.command == "check-package":
@@ -68,7 +86,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         sys.exit(main())
-    except (ValueError, KeyError, OSError, EOFError, subprocess.TimeoutExpired) as exc:
+    except (ValueError, KeyError, RecursionError, OSError, EOFError, subprocess.TimeoutExpired) as exc:
         print("Bloqueado —", exc, file=sys.stderr)
         sys.exit(2)
     except KeyboardInterrupt:

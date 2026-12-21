@@ -1,0 +1,10 @@
+{
+  "owner": "Synthetic pilot reviewer",
+  "data_class": "synthetic",
+  "expires_utc": 1893456000,
+  "clients": ["text"],
+  "models": [],
+  "panel": true,
+  "repairs": 1,
+  "isolation": "data-only"
+}

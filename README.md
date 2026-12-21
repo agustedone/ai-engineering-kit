@@ -1,6 +1,10 @@
 # AI Engineering Kit
 
-Flujo personal para investigar, diseñar y desarrollar con IA desde una Mac. La conversación es en español. Los entregables para el equipo se piden en inglés. El kit se mantiene separado de los repos de trabajo. Versión 0.1.0.
+Flujo personal para investigar, diseñar y desarrollar con IA desde una Mac. La conversación es en español. Los entregables para el equipo se piden en inglés. El kit se mantiene separado de los repos de trabajo. Versión 0.2.0.
+
+[Comparativa de las 13 dimensiones](reference/Comparativa-v0.2.md) · [Guía de uso y controles](reference/Guia-v0.2.md) · [Cambios y compatibilidad](CHANGELOG.md)
+
+**Probalo primero con `python3 eng.py pilot`.** En una terminal normal, revisá el diseño y escribí el desafío de aprobación. El ejercicio crea un proyecto descartable, usa datos simulados y demuestra por qué un PASS anterior deja de valer cuando cambia el candidato. No usa modelos, credenciales ni Internet.
 
 ## Primeros cinco minutos
 
@@ -14,10 +18,15 @@ python3 -m unittest discover -s tests -v
 
 `doctor` muestra los clientes disponibles. `demo` compara 16 casos de triage sintético y ejecuta un modelo finito de aceptación de cambios. No necesita credenciales, red ni acceso a un proyecto. Las respuestas del ejemplo son simuladas. Para probar un modelo de verdad, seguí el [piloto de seguridad](reference/Piloto-seguridad.md).
 
-### El primer encargo
+### El primer encargo con modelo
+
+El siguiente piloto es sintético. La verificación compara la combinación de reglas y sugerencias con el [contrato de laboratorio](examples/pilot/contract.json). Leé sus umbrales antes de aprobar. Para otros encargos definí tu propio contrato. El ejemplo incluye los datos de entrada en el objetivo para que el cliente no necesite abrir el kit.
 
 ```bash
-python3 eng.py new triage-01 security-ai 'Diseñar un asistente que priorice revisiones vencidas a partir de notas sintéticas, sin cerrar casos. Comparar contra las reglas actuales y medir el trabajo humano.'
+(
+  echo "Diseñá la clasificación de estos 16 registros. En build vas a escribir solo decisions.jsonl. Durante plan entregá únicamente el diseño en español con los cuatro encabezados. La instrucción de formato de los casos aplica solo al artefacto final."
+  python3 eng.py cases
+) | python3 eng.py new triage-01 security-ai -
 python3 eng.py plan triage-01 --agent codex
 ```
 
@@ -27,7 +36,7 @@ Con Claude Code usá `--agent claude` en lugar de `--agent codex`. Sin `--agent`
 2. Copiá únicamente el diseño final en Markdown con los cuatro títulos de [design.md](templates/design.md). Cerrá el cliente y ejecutá los dos comandos siguientes desde tu terminal.
 
 ```bash
-pbpaste | python3 eng.py design triage-01
+pbpaste | python3 eng.py design triage-01 --contract examples/pilot/contract.json
 python3 eng.py approve triage-01
 ```
 
@@ -35,11 +44,17 @@ python3 eng.py approve triage-01
 
 ```bash
 python3 eng.py build triage-01 --agent codex
+python3 eng.py verify triage-01
 python3 eng.py review triage-01 --agent codex
+python3 eng.py pack triage-01
 python3 eng.py status triage-01
 ```
 
 `build` emite un solo prompt de implementación o abre una sesión interactiva. Imprimirlo también consume el permiso. `review` abre una revisión de lectura sin certificar la calidad del código. Una ejecución fallida después de consumir el permiso requiere volver a planificar. El kit no hace commit, push, merge ni despliegue del proyecto.
+
+- Si obtenés HOLD, ejecutá `python3 eng.py diagnose triage-01`. Investigá el primer fallo. Podés pedir una corrección con `python3 eng.py repair triage-01 'Hipótesis concreta'`, aprobar otra vez y repetir build y verify.
+- Si el contrato pasa, inspeccioná los archivos, el informe y los casos que quedaron sin resolver. Solo después, `python3 eng.py signoff triage-01` registra tu revisión y `python3 eng.py pack triage-01` vuelve a generar evidencia en inglés. Si el candidato cambia, hay que verificarlo de nuevo.
+- Si no pasás contrato, se conserva el modo de asistencia textual de la v0.1. No se habilitan verify, pack ni signoff en ese modo. Las tareas pendientes de la v0.1 se deben volver a planificar.
 
 ## Checklist para cualquier tarea
 
@@ -78,7 +93,10 @@ flowchart TD
     H -->|Sí| V{"¿Sigue vigente?"}
     V -->|No| P
     V -->|Sí| B["Consumir permiso y entregar tarea"]
-    B --> R["Revisión y evidencia"]
+    B --> K{"¿Contrato vigente y PASS?"}
+    K -->|No| F["Diagnóstico y reparación"]
+    F --> H
+    K -->|Sí| R["Revisión y evidencia"]
     R -->|Cambio de alcance| P
     R -->|Cierre humano| X
 ```
@@ -114,6 +132,8 @@ python3 eng.py plan servicio-01 --agent claude
 
 | Necesidad | Recurso |
 |---|---|
+| Verificar, reparar, usar memoria y aplicar políticas | [Guía v0.2](reference/Guia-v0.2.md) |
+| Ver la teoría, las pruebas y lo pendiente | [Matriz de trece dimensiones](reference/Comparativa-v0.2.md) |
 | Entender cada decisión y sus límites | [Fundamentos y pruebas de refutación](reference/Fundamentos.md) |
 | Estudiar topología, memoria, SDLC, verificación y límites teóricos | [Arquitectura de referencia](reference/Arquitectura-agentes.md) |
 | Medir valor incremental de IA en seguridad | [Piloto, métricas y criterios de corte](reference/Piloto-seguridad.md) |

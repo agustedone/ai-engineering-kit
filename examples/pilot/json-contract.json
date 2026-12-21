@@ -1,0 +1,6 @@
+{
+  "allow": ["answer.json"],
+  "checks": [
+    {"id":"no-duplicates", "kind":"json", "path":"answer.json", "expected":{"added":[],"removed":[],"stale":true}}
+  ]
+}
