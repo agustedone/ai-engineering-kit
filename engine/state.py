@@ -126,12 +126,15 @@ def seal(data):
 def store(path, data):
     if data.get("schema") == 2:
         data["_seal"] = seal(data)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8",
-                                     delete=False) as tmp:
-        json.dump(data, tmp, ensure_ascii=False, indent=2)
-        tmp.flush()
-        os.fsync(tmp.fileno())
-    os.replace(tmp.name, path)
+    tmp = tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False)
+    try:
+        with tmp:
+            json.dump(data, tmp, ensure_ascii=False, indent=2)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     fd = os.open(path.parent, os.O_RDONLY)
     try:
         os.fsync(fd)

@@ -171,7 +171,10 @@ def check(c, content):
     if kind == "contains":
         return c["expected"] in raw.decode(), "literal only"
     if kind == "sandbox-json":
-        raw = sandbox.run(c, raw)
+        try:
+            raw = sandbox.run(c, raw)
+        except OSError as exc:
+            raise sandbox.Unavailable("runner unavailable") from exc
     require(kind in ("json", "sandbox-json"), "Control desconocido.")
     return s.digest(parse(raw.decode())) == s.digest(c["expected"]), "canonical JSON"
 

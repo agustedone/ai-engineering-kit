@@ -16,10 +16,14 @@ def disposition(checks, panel):
     return "READY"
 
 
-def allowed(checks, panel, *, current, staged, inspected, signed):
-    if not (current and staged and inspected and signed):
-        return False
-    return disposition(checks, panel) == "READY"
+def obligations(checks, panel, *, current, staged, inspected, signed):
+    return {"current": current, "staged": staged, "inspected": inspected, "signed": signed,
+            "panel": panel == "PASS", "scope": bool(checks) and checks[0] == "PASS",
+            **{f"check{i}": verdict == "PASS" for i, verdict in enumerate(checks[1:])}}
+
+
+def allowed(checks, panel, **facts):
+    return len(checks) >= 2 and all(obligations(checks, panel, **facts).values())
 
 
 def panel_status(d):

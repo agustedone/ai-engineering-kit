@@ -1,0 +1,91 @@
+{
+  "problem": "Recover complete synthetic inventory snapshots after a missing batch.",
+  "owner": "Inventory operators",
+  "boundary": "Only synthetic IDs enter staging. The reader sees the last complete version.",
+  "failure_mode": "An incomplete final partition could erase valid records.",
+  "rollback": "Restore the last committed snapshot pointer and replay by immutable batch ID.",
+  "falsifier": "A partial batch changes the inventory or a replay increments its version twice.",
+  "rationale": "A versioned snapshot avoids partial publication within the storage ceiling.",
+  "counterevidence": "Storage estimates exclude skew and compaction. Simulate both before adoption.",
+  "chosen": "versioned",
+  "scenarios": {
+    "consistency": {
+      "stimulus": "Interrupt the last partition of 10000 records",
+      "unit": "partial commits",
+      "direction": "max",
+      "limit": 0,
+      "trace": {
+        "control": "manual",
+        "experiment": "Compare published snapshot digests before and after interruption.",
+        "residual_risk": "Concurrent readers could cache stale data.",
+        "reversal": "Restore the previous pointer if an incomplete version appears."
+      }
+    },
+    "recovery": {
+      "stimulus": "Retry a failed batch with the same ID",
+      "unit": "seconds",
+      "direction": "max",
+      "limit": 120,
+      "trace": {
+        "control": "manual",
+        "experiment": "Time a retry and count committed versions per batch.",
+        "residual_risk": "Repeated IDs could be misclassified.",
+        "reversal": "Revert on duplicate commits or a late recovery."
+      }
+    },
+    "cost": {
+      "stimulus": "Retain two complete snapshots",
+      "unit": "MiB",
+      "direction": "max",
+      "limit": 128,
+      "trace": {
+        "control": "manual",
+        "experiment": "Record peak disk usage across the two batches.",
+        "residual_risk": "High-cardinality records could exceed forecasts.",
+        "reversal": "Pause ingestion above the limit."
+      }
+    }
+  },
+  "options": {
+    "serial": {
+      "consistency": {
+        "value": 1,
+        "unit": "partial commits",
+        "basis": "estimate",
+        "source": "Synthetic assumption batch-inventory/serial/consistency"
+      },
+      "recovery": {
+        "value": 45,
+        "unit": "seconds",
+        "basis": "estimate",
+        "source": "Synthetic assumption batch-inventory/serial/recovery"
+      },
+      "cost": {
+        "value": 45,
+        "unit": "MiB",
+        "basis": "estimate",
+        "source": "Synthetic assumption batch-inventory/serial/cost"
+      }
+    },
+    "versioned": {
+      "consistency": {
+        "value": 0,
+        "unit": "partial commits",
+        "basis": "estimate",
+        "source": "Synthetic assumption batch-inventory/versioned/consistency"
+      },
+      "recovery": {
+        "value": 90,
+        "unit": "seconds",
+        "basis": "estimate",
+        "source": "Synthetic assumption batch-inventory/versioned/recovery"
+      },
+      "cost": {
+        "value": 105,
+        "unit": "MiB",
+        "basis": "estimate",
+        "source": "Synthetic assumption batch-inventory/versioned/cost"
+      }
+    }
+  }
+}

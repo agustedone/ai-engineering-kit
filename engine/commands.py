@@ -5,6 +5,12 @@ def extend(commands):
     study = commands.add_parser("study", help="medir cuatro pilares y calibración de juez")
     study.add_argument("file", type=Path)
     study.add_argument("--protocol", type=Path, help="contrastar el conjunto con un protocolo predefinido")
+    study.add_argument("--registration", type=Path)
+    commands.add_parser("register", help="fijar el protocolo y sortear el orden de los pares").add_argument("file", type=Path)
+    sizing = commands.add_parser("power", help="potencia planificada para pares independientes")
+    sizing.add_argument("pairs", type=int)
+    sizing.add_argument("discordance", type=float)
+    sizing.add_argument("effect", type=float)
     options = {
         "submit": "recibir un candidato de texto en el estado privado",
         "inspect": "mostrar el contenido de la revisión actual",
@@ -46,6 +52,7 @@ def extend(commands):
             op.add_argument("--evidence", required=True)
         if name == "recall":
             op.add_argument("key", nargs="+")
+            op.add_argument("--compare", action="store_true", help="contrastar recuperación directa y de un salto")
             op.add_argument("--relevant", action="append", help="ID relevante etiquetado para medir recuperación")
             op.add_argument("--graph", action="store_true")
         if name == "trust":

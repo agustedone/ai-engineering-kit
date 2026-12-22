@@ -62,9 +62,12 @@ def run(check, source):
                     output.extend(chunk)
                     if len(output) > 65536:
                         raise Unavailable("output limit")
-            if p.wait(timeout=max(0, deadline - time.monotonic())):
-                raise Unavailable("sandbox or candidate exited with an error")
+            code = p.wait(timeout=max(0, deadline - time.monotonic()))
+            if code:
+                raise Unavailable(f"runner exit {code}, cause unverified")
             return bytes(output)
+        except OSError as exc:
+            raise Unavailable("runner I/O error") from exc
         except subprocess.TimeoutExpired as exc:
             raise Unavailable("sandbox timeout") from exc
         finally:

@@ -1,6 +1,7 @@
 """Evidence lifecycle. A launch, a successful check and human review are distinct."""
 import json
 import platform
+import time
 from . import state as s, contracts, policy, staging, control
 from .contracts import require
 
@@ -46,7 +47,15 @@ def export(d, file):
     s.event(d, "export-authorized", payload=s.digest(payload))
     s.store(file, d)
     active(d)
-    print(output, flush=True)
+    try:
+        print(output, flush=True)
+    except (OSError, KeyboardInterrupt):
+        s.event(d, "export-stream-failed", payload=s.digest(payload))
+        s.store(file, d)
+        raise
+    s.event(d, "export-stream-flushed", payload=s.digest(payload))
+    s.store(file, d)
+    return 0
 
 
 def diagnose(d):
@@ -68,7 +77,53 @@ def diagnose(d):
             outcome = control.state(d)
         except (ValueError, OSError):
             outcome = "STALE"
-    return {"disposition": outcome, "first_observed": incidents[0] if incidents else None, "incidents": incidents,
+    remaining = d.get("limits", {}).get("verifications", 0) - d.get("verifications", 0)
+    repairs = policy.budget(d) - d.get("repairs", 0)
+    phase = d["phase"]
+    step = "REPLAN"
+    if phase == "new":
+        step = "PLAN"
+    elif phase in ("planned", "approved", "designed") and "delivery" in d:
+        try:
+            s.current(d)
+            if d.get("pending"):
+                step = "RESOLVE"
+            elif d["mode"] in s.READ_ONLY:
+                step = "ANALYSIS_ONLY"
+            elif phase == "approved":
+                step = "BUILD" if d["expires"] > time.time() else "APPROVE"
+            else:
+                step = "DESIGN" if phase == "planned" else "APPROVE"
+        except (ValueError, OSError):
+            outcome = "STALE"
+    elif phase == "consumed" and d.get("emitted") and d.get("delivery"):
+        if outcome == "UNVERIFIED":
+            if d["delivery"] == "staged" and not d.get("submitted"):
+                if d["expires"] > time.time():
+                    step = "SUBMIT"
+            elif remaining > 0:
+                step = "VERIFY"
+            try:
+                if step == "SUBMIT":
+                    s.current(d)
+                else:
+                    contracts.candidate(d)
+            except (ValueError, OSError):
+                outcome, step = "STALE", "REPLAN"
+        elif outcome == "INCONCLUSIVE" and remaining > 0:
+            step = "RESTORE_THEN_VERIFY"
+        elif outcome in ("REPAIR", "REVIEW_DISAGREEMENT") and repairs > 0:
+            step = "REPAIR"
+        elif outcome == "WAIT_FOR_REVIEW":
+            step = "PANEL"
+        elif outcome == "READY":
+            if d["inspected"] != s.digest(d["report"]):
+                step = "INSPECT"
+            elif d.get("signoff") != receipt(d):
+                step = "SIGNOFF"
+            else:
+                step = "EXPORT" if d["delivery"] == "staged" else "PACK"
+    return {"next": step, "remaining_verifications": remaining, "disposition": outcome, "first_observed": incidents[0] if incidents else None, "incidents": incidents,
             "hypothesis_only": True, "remaining_repairs": policy.budget(d) - d.get("repairs", 0),
             "pending_consultation": d.get("pending")}
 
@@ -100,6 +155,9 @@ def pack(d):
             "policy_digest": s.digest(d.get("governance")),
             "client": d["profile"]["agent"], "requested_model": d["profile"]["model"],
             "panel": d.get("panel"), "known_repairs": d["repairs"], "human_resolutions": len(d["resolutions"])}
+    if d.get("decision"):
+        from .architecture import assess
+        view["architecture_assessment"] = assess(d["decision"], d["contract"])
     print("```json\n" + json.dumps(view, indent=2).replace("`", "\\u0060") + "\n```")
 
 
@@ -145,6 +203,8 @@ def execute(args, file, d):
         require(d.get("delivery") == "direct" or d.get("submitted"), "Primero ejecutá submit.")
         require(d["verifications"] < d["limits"]["verifications"], "Presupuesto de verificación agotado.")
         require(not d.get("panel") or control.panel_status(d) != "FAIL", "Resolvé el rechazo con repair.")
+        if d["delivery"] == "staged":
+            contracts.candidate(d)
         d.update(report=None, signoff=None, inspected=None, panel=None, verifications=d["verifications"]+1)
         s.event(d, "verify:start")
         s.store(file, d)

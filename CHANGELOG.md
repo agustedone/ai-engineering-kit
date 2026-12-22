@@ -1,4 +1,13 @@
-# AI Engineering Kit 0.3.0 · experimental checkpoint
+# AI Engineering Kit 0.3.0 · local release
+
+- Added an independent staged lifecycle model, prefix comparisons against CLI operations and eight production guard mutation tests. The Linux reference run passed 104 tests and the synthetic terminal pilot.
+- Protected ignored local destinations, retained prior repair proposals, distinguished export authorization from stream outcomes and preserved the prior task on an interrupted save. `diagnose` reports a budget-aware next action.
+- Added two decision records with comparable units, evidence requirements, risk, rollback and control references. `recall --compare` measures the context and retrieval trade-off.
+- Added prospective paired planning, randomized order registration and receipt checks. Field analyses require a matching registration. Existing synthetic studies remain supported.
+- `validate` runs local checks without a model. Real client behavior, positive Docker execution, macOS and field benefit remain separate [qualification steps](reference/Validation-v0.3.md).
+- After updating the controller, preserve prior state and replan in a fresh task. Old approvals are bound to the previous engine.
+
+## Earlier v0.3 development checkpoint
 
 - Construction now requires a contract. The default build prints a ticket for one mediated text submission. Native editing requires explicit `--direct`. A configured policy must permit it.
 - Triage normalization precedes verification. Raw and effective digests are separate. Only the inspected, signed effective payload is exportable through the staged path.

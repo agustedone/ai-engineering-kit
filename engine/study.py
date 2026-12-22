@@ -56,24 +56,11 @@ def paired(cases, wins):
     return output
 
 
-def protocol_check(path, cases, report):
-    require(path.is_file() and path.stat().st_size <= 262144, "Protocolo demasiado grande.")
-    p = parse(path.read_text(encoding="utf-8"))
-    fields = {"baseline", "variant", "assessor", "intervention", "source", "planned_ids",
-              "min_gain", "max_minutes", "max_cost_usd", "critical_ids"}
-    require(type(p) is dict and set(p) == fields and p["source"] in ("synthetic", "field"),
-            "Protocolo inválido.")
-    for field in ("baseline", "variant", "assessor", "intervention"):
-        require(type(p[field]) is str and 0 < len(p[field].strip()) <= 500, "Descripción inválida.")
-    for name in ("planned_ids", "critical_ids"):
-        ids = p[name]
-        require(type(ids) is list and all(type(k) is str for k in ids)
-                and len(ids) == len(set(ids)), "IDs inválidos o repetidos.")
-    require(set(p["planned_ids"]) == set(cases) and set(p["critical_ids"]) <= set(cases),
-            "Faltan pares planificados o aparecen casos extra.")
-    for key in ("min_gain", "max_minutes", "max_cost_usd"):
-        require(type(p[key]) in (int, float) and 0 <= p[key] <= 1e15, "Umbral inválido.")
-    require(p["min_gain"] <= 1, "Ganancia en fracción.")
+def protocol_check(path, cases, report, registration):
+    from .experiment import protocol, check_registration
+    p = protocol(path)
+    require(set(p["planned_ids"]) == set(cases), "Faltan pares planificados o aparecen casos extra.")
+    receipt = check_registration(p, registration) if registration or p["source"] == "field" else None
     stops = []
     for arm in ("baseline", "variant"):
         if set(report[arm]["unsupported_or_incorrect_accepts"]) & set(p["critical_ids"]):
@@ -81,12 +68,15 @@ def protocol_check(path, cases, report):
         for key in ("minutes", "cost_usd"):
             if math.fsum(v[arm][key] for v in cases.values()) > p["max_"+key]:
                 stops.append(arm + ":" + key)
-    return {"protocol_digest": digest(p), "source_declared": p["source"], "stop_reasons": stops,
+    if receipt and receipt["target_met"] is False:
+        stops.append("insufficient-planned-power")
+    return {"registration": receipt, "protocol_digest": digest(p), "source_declared": p["source"], "stop_reasons": stops,
             "observed_gain_meets_minimum": report["paired"]["verified_rate"]["mean_delta"] >= p["min_gain"],
             "decision": "STOP" if stops else "HUMAN_REVIEW"}
 
 
-def analyze(lines, protocol=None):
+def analyze(lines, protocol=None, registration=None):
+    require(not registration or protocol, "El registro requiere --protocol.")
     cases = {}
     for line in lines:
         require(len(line) < 16384, "Fila demasiado extensa.")
@@ -121,11 +111,15 @@ def analyze(lines, protocol=None):
             "success_wilson95_if_iid": interval(len(correct), len(data)),
             "unsupported_or_incorrect_accepts": sorted(accepted - correct),
             "false_accepts_vs_gold": sorted(k for k in accepted if data[k]["gold"] == "FAIL"),
+            "decision_coverage": sum(r["decision"] != "UNKNOWN" for r in data.values())/len(data),
+            "missed_gold_pass": sorted(k for k, r in data.items() if r["gold"] == "PASS" and r["decision"] == "FAIL"),
+            "unresolved_gold": sorted(k for k, r in data.items() if r["gold"] == "UNKNOWN"),
             "abstentions": sum(v["decision"] == "UNKNOWN" for v in data.values()),
             "pillars": {field: {status: sum(row[field] == status for row in data.values())
                                 for status in STATES} for field in PILLARS},
             "judge": {"adjudicated": len(known), "scored": len(scored),
                       "agreements": sum(r["gold"] == r["judge"] for r in scored),
+                      "false_rejections": sum(r["gold"] == "PASS" and r["judge"] == "FAIL" for r in scored),
                       "false_passes": sum(r["gold"] == "FAIL" and r["judge"] == "PASS" for r in scored),
                       "order_changes": sum(r["judge"] != r["reverse"] for r in data.values())},
             "cost_usd": round(cost, 8), "cost_per_success": round(cost/len(correct), 8) if correct else None,
@@ -135,7 +129,7 @@ def analyze(lines, protocol=None):
     report["regressed"] = sorted(wins["baseline"] - wins["variant"])
     report["paired"] = paired(cases, wins)
     if protocol:
-        report["protocol"] = protocol_check(protocol, cases, report)
+        report["protocol"] = protocol_check(protocol, cases, report, registration)
     return report
 
 

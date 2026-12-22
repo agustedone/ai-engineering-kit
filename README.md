@@ -2,7 +2,7 @@
 
 **An experimental testbed for verifying AI-assisted software engineering**
 
-v0.3.0 experimental · Python 3.10+ · Git · macOS and Linux
+v0.3.0 · Local experimental release · Python 3.10+ · Git · Linux tested · macOS validation pending
 
 [Quick start](#quick-start) · [Architecture](#system-architecture) · [Experiments](#experiments) · [Run with a model](#run-with-a-model) · [Research foundations](#research-foundations) · [Further reading](#further-reading)
 
@@ -10,7 +10,7 @@ v0.3.0 experimental · Python 3.10+ · Git · macOS and Linux
 
 **What gets delivered?** The raw proposal in that exercise sends two cases to the wrong routine queue. The default path records three rule corrections, verifies the resulting file, displays it for review and exports those same file contents as JSON. A direct client session has broader authority and cannot use this export path.
 
-[Continue development locally](HANDOFF.md) · [Release plan and evidence](reference/Plan-v0.3.md) · [Spanish field guide](reference/Guia-v0.3.md) · [Migration](CHANGELOG.md)
+[Validation and field protocol](reference/Validation-v0.3.md) · [Local handoff](HANDOFF.md) · [Release plan and evidence](reference/Plan-v0.3.md) · [Spanish field guide](reference/Guia-v0.3.md) · [Migration](CHANGELOG.md)
 
 This repository contains the data, controller and tests behind that comparison. The same tooling lets an engineer define a task, approve a design, check a candidate against a contract, and invalidate the evidence when the candidate changes.
 
@@ -18,6 +18,8 @@ This repository contains the data, controller and tests behind that comparison. 
 > The demo uses hand-authored predictions. It tests the evaluation method on known cases. Whether a particular model, review panel or agent swarm improves real engineering outcomes remains an open empirical question.
 
 ## Quick start
+
+For a single local check, run `python3 eng.py validate`. Add `--clients` to inspect installed clients' help and version output. See the [captured Linux report](examples/qualification-linux.json). An unavailable optional check remains `UNVERIFIED`. No authenticated model session is opened by this command.
 
 From the repository root, run the interactive rehearsal in a terminal.
 
@@ -46,7 +48,7 @@ python3 -m unittest discover -s tests -v
 | Abstract controller | `python3 reference/verificar_controlador.py` | 1,085 reachable states, 1,513 transitions, 4 faulty variants detected |
 | Paired decisions and workload | [Comparator](engine/compare.py) · [Input](examples/paired.jsonl) | 2 cases recovered, 1 regression, 7 additional human minutes |
 | Component-level quality | [Study](engine/study.py) · [Input](examples/study.jsonl) | Both variants succeed on 2 of 4 tasks, but on different tasks. |
-| Software regression suite | [Tests](tests/) | 78 tests passed on Linux |
+| Software regression suite | [Tests](tests/) | 104 tests passed on Linux |
 
 **Original comparison** · [Pinned v0.2 implementation and fixtures](https://github.com/agustedone/ai-engineering-kit/tree/1efedca6ede136d0a9432ef1bc27aedac38347b5) · Linux x86-64 · Python 3.12.16 · Git 2.56.1. The adapter tests use substitute clients. The interactive rehearsal uses the actual CLI in text mode. The CLI and internal guides default to Spanish. Team-facing evidence reports are in English.
 
@@ -127,6 +129,8 @@ sequenceDiagram
 The [contract engine](engine/contracts.py) requires at least one check for every allowed file and at least one visible change within scope. Supported checks are `json`, `sha256`, `contains`, `absent`, `package`, `triage`, `architecture` and `sandbox-json`. Their guarantees vary. Finding a string in a report only verifies its presence. Testing a program against an independently chosen output can test behavior, but only for the inputs supplied.
 
 ## Architecture decisions
+
+Two complete records demonstrate a [bounded plugin test harness](examples/plugin-harness.json) and a [versioned batch inventory](examples/batch-inventory.json). Each metric has a direction, comparable unit, source and a planned experiment with residual risk and reversal criteria. Run `python3 eng.py assess examples/plugin-harness.json`. Manual obligations appear under `pending_review`. A measured value must declare its unit and artifact digest. The reviewer checks its provenance independently.
 
 Start with [a worked decision](examples/architecture.json). Run `python3 eng.py assess examples/architecture.json`. The serial worker falls short of 100 records per second. The queued worker clears that threshold and the recovery limit. All four figures are estimates. The assessor checks declared constraints and whether another option is at least as good on every metric and strictly better on one. It cannot validate the measurements, omitted concerns or source credibility.
 
@@ -226,7 +230,7 @@ The reference exploration found zero violations across **1,085 states** and **1,
 
 This result applies to the finite abstraction and its atomic transitions. The [integration tests](tests/test_assurance.py) separately exercise file changes, accidental corruption, repair limits and revocation in the CLI. No formal refinement proof connects the Python implementation to the model.
 
-**New in v0.3.** The historical finite model above is an abstract example. The separate [release comparison](reference/check_release.py) calls the [actual export decision](engine/control.py) for every combination of a scope check, two obligations, a panel result and four Boolean conditions. Only one projection permits release. Removing any one condition from the independent predicate creates a discrepancy. This checks a decision table, excluding transition ordering, I/O, OS isolation and human comprehension.
+**New in v0.3.** The historical finite model above is an abstract example. The separate [release comparison](reference/check_release.py) calls the [actual export decision](engine/control.py) for every combination of a scope check, two obligations, a panel result and four Boolean conditions. Only one projection permits release. Removing any one condition from the independent predicate creates a discrepancy. This checks a decision table, excluding transition ordering, I/O, OS isolation and human comprehension. Separately, [CLI trace tests](tests/test_lifecycle.py) compare each prefix with an [independent lifecycle model](reference/lifecycle.py). Negative tests remove each production obligation in turn and require the finite comparison to fail.
 
 ### 3. Equal aggregate performance can hide regressions
 
@@ -242,6 +246,10 @@ In `study` a verified success requires acceptance, positive independent adjudica
 The variant recovers A and D but loses B and C. Environment evidence is incomplete in B. The simulated judge reverses its verdict when the order changes in C. A single success rate of 50% conceals both differences. The separate `compare` command uses [another four pairs](examples/paired.jsonl) to measure triage routes, latency and workload. The two samples must not be pooled.
 
 Run `python3 eng.py study examples/study.jsonl --protocol examples/protocol.json` to exercise a stop rule. **Exit status 1 is expected** because the variant accepts a critical case incorrectly. The paired success difference is zero. The variant takes 0.5 extra human minutes per task. The command reports a two-sided exact conditional McNemar test for success, separate exploratory paired bootstrap intervals for mean differences in success, time and cost, and the identities of lost and recovered cases. Four artificial pairs cannot support an adoption decision.
+
+### 4. Prepare a prospective comparison
+
+Freeze the study before any held-out run. Use `python3 eng.py power 100 0.4 0.2` to check a design with 100 independent pairs, expected discordance 0.4 and target gain 0.2. These illustrative assumptions give approximately 87.8% planned power. They say nothing about the kit's observed benefit. Use `register` to generate a randomized schedule and keep its receipt separately. Field protocols require that receipt at analysis time. See [assumptions and field instructions](reference/Validation-v0.3.md).
 
 ## Run with a model
 

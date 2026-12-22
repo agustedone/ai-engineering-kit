@@ -3,7 +3,7 @@ from itertools import product
 from engine.control import allowed, disposition
 
 
-def compare():
+def compare(guard=allowed):
     n = accepted = 0
     killed = set()
     for scope, a, b, panel in product(("PASS", "FAIL", "UNKNOWN"), repeat=4):
@@ -21,7 +21,7 @@ def compare():
             raise RuntimeError((checks, panel, expected))
         for flags in product((True, False), repeat=4):
             facts = dict(zip(("current", "staged", "inspected", "signed"), flags))
-            observed = allowed(checks, panel, **facts)
+            observed = guard(checks, panel, **facts)
             predicates = dict(facts, scope=scope == "PASS", first=a == "PASS",
                               second=b == "PASS", panel=panel == "PASS")
             oracle = all(predicates.values())

@@ -134,6 +134,9 @@ def run(args):
             raise ValueError("Cambió la ruta real del proyecto. Revisá el destino.")
         if action in ("plan", "review"):
             policy.enforce(d, agent, model)
+        if "delivery" not in d and d["phase"] != "new":
+            require(action in ("plan", "status", "audit", "revoke", "brief", "diagnose"),
+                    "Tarea anterior. Volvé a planificar antes de continuar.")
         if action in evidence.ACTIONS:
             return evidence.execute(args, file, d)
         if action in knowledge.ACTIONS:
@@ -162,9 +165,10 @@ def run(args):
             context = {"notes": notes}
             if args.attach:
                 context.update(bundle=knowledge.material(d, for_plan=True), policy=d["trust"])
-            if d.get("design"):
+            if d.get("design") or d.get("pending"):
                 d.setdefault("archives", []).append({k: d.get(k) for k in
-                    ("revision", "fingerprint", "design", "contract", "base", "profile", "resolutions")})
+                    ("revision", "fingerprint", "design", "contract", "base", "profile",
+                     "resolutions", "pending", "delivery", "decision", "report", "panel", "signoff")})
             d.update(delivery="staged", decision=None, staged=None, ticket=None, submitted=False, inspected=None,
                      verifications=0, limits={"verifications": (d.get("governance") or {}).get("rules", {}).get("verification_limit", 2), "repairs": policy.budget(d), "submission_bytes": 1048576},
                      profile=profile(agent, model), contract=None, manifest=None, repair=None, repairs=0,
@@ -191,7 +195,7 @@ def run(args):
                 staging.validate_paths(contract["allow"], manifest)
             decision = architecture.read(args.decision) if args.decision else None
             if decision is not None:
-                require(architecture.assess(decision)["status"] == "PASS", "Decisión no admisible. Revisá assess.")
+                require(architecture.assess(decision, contract)["status"] == "PASS", "Decisión no admisible. Revisá assess.")
             d.update(delivery="direct" if args.direct else "staged", decision=decision)
             if d.get("design"):
                 d.setdefault("archives", []).append({k: d[k] for k in

@@ -114,13 +114,17 @@ def execute(args, file, d):
             s.store(path, item)
         s.event(d, action, note=key, record=s.digest(item))
     elif action == "recall":
-        data = recall(d, args.key, args.graph)
-        if args.relevant:
+        require(not args.compare or (args.relevant and not args.graph), "Usá --compare con --relevant y sin --graph.")
+        def evaluate(graph):
+            data = recall(d, args.key, graph)
+            if not args.relevant:
+                return data
             reference = {safe_id(k) for k in args.relevant}
             hits = reference & set(data)
-            data = {"hits": sorted(hits), "extra": sorted(set(data)-reference),
+            return {"hits": sorted(hits), "extra": sorted(set(data)-reference),
                     "missing": sorted(reference-set(data)), "recall": len(hits)/len(reference),
                     "precision": len(hits)/len(data), "context_bytes": len(json.dumps(data, ensure_ascii=False).encode())}
+        data = {"direct": evaluate(False), "one_hop": evaluate(True)} if args.compare else evaluate(args.graph)
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
     elif action == "trust":

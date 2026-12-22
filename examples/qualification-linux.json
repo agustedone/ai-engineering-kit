@@ -1,0 +1,43 @@
+{
+  "os": "Linux",
+  "machine": "x86_64",
+  "python": "3.12.16",
+  "engine": "b04dcfc2bf79aa2ae6205727eac90867ad3954d48d4adc0443540eb35b38d89a",
+  "guard": {
+    "projections": 1296,
+    "released": 1,
+    "mismatches": 0,
+    "detected_omissions": [
+      "current",
+      "first",
+      "inspected",
+      "panel",
+      "scope",
+      "second",
+      "signed",
+      "staged"
+    ]
+  },
+  "suite": {
+    "status": "PASS",
+    "passed": 104
+  },
+  "docker": {
+    "status": "UNVERIFIED",
+    "reason": "no pinned image selected"
+  },
+  "codex_flags": {
+    "status": "PASS",
+    "version": "codex-cli 0.172.0-alpha.2",
+    "missing": []
+  },
+  "claude_flags": {
+    "status": "UNVERIFIED",
+    "reason": "unavailable"
+  },
+  "seconds": 71.43,
+  "macos_suite": "UNVERIFIED",
+  "live_sessions": "UNVERIFIED",
+  "field_effectiveness": "UNVERIFIED",
+  "status": "LOCAL_CHECKS_PASS"
+}

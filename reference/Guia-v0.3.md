@@ -1,4 +1,10 @@
-# Guía local · v0.3 experimental
+# Guía local · v0.3
+
+## Comprobación inicial
+
+Corré `python3 eng.py validate --clients` para verificar la suite local y consultar la versión y ayuda de los clientes instalados. El resultado `LOCAL_CHECKS_PASS` describe los controles ejecutados. Revisá cada `UNVERIFIED`. Para probar Docker solo con una imagen Python local autorizada y fijada por digest, usá `python3 eng.py validate --image "$AEK_TEST_IMAGE"`. No intenta descargar imágenes.
+
+`diagnose ID` devuelve `next`, la causa observada y los presupuestos disponibles. Si se interrumpe una exportación, descartá el archivo parcial. Revisá la huella antes de usar una nueva entrega. La descarga del flujo local no acredita recepción por otra persona.
 
 El kit sigue separado del repositorio donde trabajás. Conservá Python 3.10 o posterior, Git y la biblioteca estándar. Las primeras pruebas funcionan sin red, modelos ni Docker. Para retomar el desarrollo del kit, leé [HANDOFF.md](../HANDOFF.md).
 
@@ -87,6 +93,15 @@ Por defecto hay dos verificaciones por emisión y dos reparaciones por plan. Una
 
 Para un destino ya existente, pasá `--repo /ruta/absoluta` a `new`. En `design` elegí explícitamente `--direct --agent codex` o `--direct --agent claude` y repetí el mismo cliente en `build`. La edición directa también admite operador manual con `--direct`. Si hay política, debe admitir `allow_direct: true` y el perfil elegido. El cliente conserva su autoridad. En este modo se verifica el árbol de trabajo, se omiten `submit` y `export` y se revisa el diff real antes de integrar. Las acciones del cliente no quedan encerradas por el verificador. Solo el control `sandbox-json` utiliza Docker local restringido.
 
+## Arquitecturas con requisitos trazables
+
+```bash
+python3 eng.py assess examples/plugin-harness.json
+python3 eng.py assess examples/batch-inventory.json
+```
+
+En cada escenario podés agregar `trace` con `control`, `experiment`, `residual_risk` y `reversal`. Cuando el registro se vincula con `design --decision`, un control diferente de `manual` debe existir en el contrato. Revisá los pendientes del informe. Para `basis: measured` indicá `unit` y `artifact_sha256`. El kit compara la unidad y valida el formato de la huella. La comprobación de la fuente sigue a cargo del evaluador.
+
 ## Experimentos
 
 ```bash
@@ -98,4 +113,6 @@ python3 eng.py study examples/study.jsonl --protocol examples/protocol.json
 
 El último comando debe devolver código 1 y `STOP` en esta muestra. La variante acepta un caso crítico incorrecto. El protocolo fija IDs y límites por brazo. Guardá su versión antes de iniciar una evaluación real. El programa comprueba correspondencia con el protocolo provisto, sin acreditar la fecha de registro ni el origen de las observaciones.
 
-Para medir recuperación de notas ya revisadas, repetí `recall ID nota --relevant esperada` con y sin `--graph`, pasando un `--relevant` por cada etiqueta humana. Compará precisión, cobertura y bytes de contexto sobre tareas reservadas.
+Para un estudio real fijá los parámetros antes de observar tareas reservadas. `python3 eng.py power 100 0.4 0.2` calcula la potencia bajo supuestos ilustrativos. `register protocolo.json` genera una secuencia aleatoria equilibrada y un recibo. Guardalo en almacenamiento versionado independiente del kit. `study resultados.jsonl --protocol protocolo.json --registration recibo.json` exige un recibo coincidente en el modo de campo. Consultá [el protocolo completo](Validation-v0.3.md) para las unidades, el formato y los límites.
+
+Para medir recuperación en una sola operación usá `recall ID nota --relevant esperada --compare`. Para medir recuperación de notas ya revisadas, repetí `recall ID nota --relevant esperada` con y sin `--graph`, pasando un `--relevant` por cada etiqueta humana. Compará precisión, cobertura y bytes de contexto sobre tareas reservadas.

@@ -4,7 +4,7 @@
 
 ## Revised design after the baseline audit
 
-**Status** · Experimental checkpoint. Use the [local handoff](../HANDOFF.md) for open questions and acceptance tests. The original plan is preserved at [the design revision](https://github.com/agustedone/ai-engineering-kit/blob/c793367929393cf5c621fb98a14797ee13506ddd/reference/Plan-v0.3.md).
+**Status** · Local v0.3 release. See the [qualification record and field protocol](Validation-v0.3.md) for tested bounds and the remaining adoption decision. The original plan is preserved at [the design revision](https://github.com/agustedone/ai-engineering-kit/blob/c793367929393cf5c621fb98a14797ee13506ddd/reference/Plan-v0.3.md).
 
 | Responsibility | Executable evidence | Remaining human judgment |
 |---|---|---|
@@ -19,7 +19,7 @@ The scenario comparison adapts [SEI's ATAM](https://www.sei.cmu.edu/library/atam
 
 ### Reference observations
 
-On Linux with Python 3.12.16, all 78 tests and a disposable terminal rehearsal passed. The production guard matched the independent predicate on 1,296 projected inputs with eight detectable omissions. The historical 1,085-state model remains a teaching example with different retry semantics. Neither exercise proves the complete CLI correct.
+On Linux with Python 3.12.16, all 104 tests and a disposable terminal rehearsal passed. The production guard matched the independent predicate on 1,296 projected inputs with eight detectable omissions. The historical 1,085-state model remains a teaching example with different retry semantics. Neither exercise proves the complete CLI correct.
 
 The synthetic proposal disagreed with policy on T01, T04 and T09. The effective file had 14 exact labels and two remaining errors. The paired example returned two successes per arm, 6 versus 7 human minutes per verified success and an intentional stop on a critical false acceptance. The field gate remains open.
 
@@ -43,7 +43,7 @@ The protected resources are the target checkout, the scope and cost of checks, t
 
 ### Experimental operator experience
 
-This checkpoint implements the interface below. The handoff and tests specify its bounds. A direct session retains native authority. Only a staged proposal goes through the export guard.
+This release implements the interface below. The handoff and tests specify its bounds. A direct session retains native authority. Only a staged proposal goes through the export guard.
 
 ```mermaid
 flowchart TD

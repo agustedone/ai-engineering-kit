@@ -35,6 +35,31 @@ def validate_paths(allowed, manifest):
             "Un archivo no puede ser directorio.")
 
 
+def check_destinations(d, paths):
+    """Check proposed destinations against actual directory entries, including ignored files."""
+    directories = {}
+    for name in paths:
+        parent = Path(d["repo"])
+        for part in name.split("/"):
+            if parent not in directories:
+                entries = {}
+                for child in parent.iterdir():
+                    key = unicodedata.normalize("NFD", child.name).casefold()
+                    entries.setdefault(key, []).append(child.name)
+                directories[parent] = entries
+            matches = directories[parent].get(canonical(part), [])
+            if not matches:
+                break
+            require(matches == [part], "Existe un alias local de la ruta propuesta.")
+            child = parent / part
+            require(not child.is_symlink(), "Destino enlazado.")
+            if child.relative_to(d["repo"]).as_posix() == name:
+                require(name in d["manifest"] and child.is_file(), "Colisión con un destino local oculto.")
+            else:
+                require(child.is_dir(), "Un componente de la ruta no es un directorio.")
+            parent = child
+
+
 def effective(contract, raw):
     """Preserve raw input separately. Checks, review and export all use the transformed data."""
     output = raw.copy()
@@ -72,6 +97,7 @@ def submit(d, source):
             s.safe_text(body, MAX_BYTES)
     output, changes = effective(d["contract"], raw)
     require(sum(len(v.encode()) for v in output.values()) <= MAX_BYTES, "Entrega transformada demasiado grande.")
+    check_destinations(d, raw)
     _, base_files = contracts.blobs(Path(d["repo"]))
     require(sum(len(base_files.get(k, b"")) for k in raw) <= MAX_BYTES, "Originales de más de 1 MiB.")
     for name in raw:
@@ -83,6 +109,8 @@ def submit(d, source):
     require(time.time() < d["expires"], "Emisión vencida. Volvé a planificar.")
     s.current(d)
     block = {"raw": raw, "files": output, "changes": changes, "ticket": d["ticket"]}
+    if d.get("staged"):
+        d.setdefault("prior_submissions", []).append(d["staged"])
     d.update(staged=block, submitted=True)
     s.event(d, "submit", raw=s.digest(raw), effective=s.digest(output), changes=changes)
     return {"effective": s.digest(output), "raw": s.digest(raw), "changes": changes}
@@ -92,6 +120,7 @@ def overlay(d, manifest, content):
     block = d.get("staged")
     require(block, "Primero registrá el candidato con submit.")
     require(d["manifest"] == manifest, "La base difiere de la aprobada.")
+    check_destinations(d, block["files"])
     for path, body in block["files"].items():
         raw = body.encode("utf-8")
         if path in content:

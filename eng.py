@@ -14,6 +14,9 @@ def parser():
     p.add_argument("--version", action="version", version="0.3.0")
     commands = p.add_subparsers(dest="command", required=True)
     commands.add_parser("pilot", help="práctica interactiva de verificación sin red ni modelos")
+    validate = commands.add_parser("validate", help="suite y diagnóstico local sin inferencia")
+    validate.add_argument("--clients", action="store_true", help="consultar --help y --version de clientes instalados")
+    validate.add_argument("--image", help="imagen Python local autorizada para cuatro pruebas Docker")
     commands.add_parser("doctor", help="mostrar requisitos y clientes disponibles")
     new = commands.add_parser("new", help="registrar una tarea aislada o apuntar a una raíz Git")
     new.add_argument("id")
@@ -55,9 +58,25 @@ def parser():
 
 def main():
     args = parser().parse_args()
+    if args.command == "validate":
+        import json
+        from engine import validation
+        result = validation.qualify(args.clients, args.image)
+        print(json.dumps(result, indent=2))
+        return int(result["status"] == "FAIL")
     if args.command == "pilot":
         from engine import pilot
         return pilot.run()
+    if args.command in ("register", "power"):
+        import json
+        from engine import experiment
+        if args.command == "power":
+            print(json.dumps({"planned_power": experiment.power(args.pairs, args.discordance, args.effect),
+                              "pairs": args.pairs, "alpha": 0.05}))
+            return 0
+        result = experiment.register(args.file)
+        print(json.dumps(result, indent=2))
+        return int(result.get("target_met") is False)
     if args.command == "assess":
         import json
         from engine import architecture
@@ -68,7 +87,7 @@ def main():
         import json
         from engine import study
         with args.file.open(encoding="utf-8") as stream:
-            report = study.analyze(stream, args.protocol)
+            report = study.analyze(stream, args.protocol, args.registration)
             print(json.dumps(report, indent=2))
         return int(report.get("protocol", {}).get("decision") == "STOP")
     if args.command == "doctor":

@@ -1,0 +1,91 @@
+{
+  "problem": "Validate 120 synthetic plugin manifests within one minute.",
+  "owner": "Plugin maintainers",
+  "boundary": "Read only synthetic manifests as data. Never activate a package.",
+  "failure_mode": "A delayed worker could submit duplicate results after retry.",
+  "rollback": "Switch back to serial review and reconcile by manifest digest.",
+  "falsifier": "Reject if replay changes an already closed result or exceeds the CPU budget.",
+  "rationale": "Bounded workers should satisfy throughput at the selected CPU ceiling.",
+  "counterevidence": "Static package checks cannot determine execution behavior. Estimates require a cold-cache replay.",
+  "chosen": "bounded",
+  "scenarios": {
+    "throughput": {
+      "stimulus": "120 manifests in a minute",
+      "unit": "manifests/min",
+      "direction": "min",
+      "limit": 120,
+      "trace": {
+        "control": "manual",
+        "experiment": "Count unique completed digests in one minute.",
+        "residual_risk": "Bursts cause backlog.",
+        "reversal": "Drain the queue and return to serial processing."
+      }
+    },
+    "duplicates": {
+      "stimulus": "Replay one manifest three times",
+      "unit": "duplicate results",
+      "direction": "max",
+      "limit": 0,
+      "trace": {
+        "control": "manual",
+        "experiment": "Inspect the deduplication counter after replay.",
+        "residual_risk": "Race after worker restart.",
+        "reversal": "Stop the affected batch on a duplicate."
+      }
+    },
+    "cost": {
+      "stimulus": "One complete run including retries",
+      "unit": "CPU seconds",
+      "direction": "max",
+      "limit": 60,
+      "trace": {
+        "control": "manual",
+        "experiment": "Sum worker CPU time across a run.",
+        "residual_risk": "Clock skew and warm cache.",
+        "reversal": "Reduce concurrency if the ceiling is breached."
+      }
+    }
+  },
+  "options": {
+    "serial": {
+      "throughput": {
+        "value": 80,
+        "unit": "manifests/min",
+        "basis": "estimate",
+        "source": "Synthetic assumption plugin-harness/serial/throughput"
+      },
+      "duplicates": {
+        "value": 0,
+        "unit": "duplicate results",
+        "basis": "estimate",
+        "source": "Synthetic assumption plugin-harness/serial/duplicates"
+      },
+      "cost": {
+        "value": 35,
+        "unit": "CPU seconds",
+        "basis": "estimate",
+        "source": "Synthetic assumption plugin-harness/serial/cost"
+      }
+    },
+    "bounded": {
+      "throughput": {
+        "value": 150,
+        "unit": "manifests/min",
+        "basis": "estimate",
+        "source": "Synthetic assumption plugin-harness/bounded/throughput"
+      },
+      "duplicates": {
+        "value": 0,
+        "unit": "duplicate results",
+        "basis": "estimate",
+        "source": "Synthetic assumption plugin-harness/bounded/duplicates"
+      },
+      "cost": {
+        "value": 55,
+        "unit": "CPU seconds",
+        "basis": "estimate",
+        "source": "Synthetic assumption plugin-harness/bounded/cost"
+      }
+    }
+  }
+}
