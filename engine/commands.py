@@ -2,8 +2,13 @@ from pathlib import Path
 
 
 def extend(commands):
-    commands.add_parser("study", help="medir cuatro pilares y calibración de juez").add_argument("file", type=Path)
+    study = commands.add_parser("study", help="medir cuatro pilares y calibración de juez")
+    study.add_argument("file", type=Path)
+    study.add_argument("--protocol", type=Path, help="contrastar el conjunto con un protocolo predefinido")
     options = {
+        "submit": "recibir un candidato de texto en el estado privado",
+        "inspect": "mostrar el contenido de la revisión actual",
+        "export": "emitir los archivos revisados como JSON en stdout",
         "panel": "preparar o recibir dos revisiones externas del mismo candidato",
         "verify": "evaluar contrato sobre los bytes del candidato",
         "pack": "emitir evidencia vigente en inglés",
@@ -29,6 +34,8 @@ def extend(commands):
             op.add_argument("key")
         if name in ("repair", "consult", "resolve", "propose"):
             op.add_argument("text")
+        if name == "submit":
+            op.add_argument("file", type=Path, nargs="?")
         if name == "panel":
             op.add_argument("--reports", type=Path, nargs=2)
         if name == "propose":
@@ -39,6 +46,7 @@ def extend(commands):
             op.add_argument("--evidence", required=True)
         if name == "recall":
             op.add_argument("key", nargs="+")
+            op.add_argument("--relevant", action="append", help="ID relevante etiquetado para medir recuperación")
             op.add_argument("--graph", action="store_true")
         if name == "trust":
             op.add_argument("directory", type=Path)

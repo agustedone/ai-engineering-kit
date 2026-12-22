@@ -30,24 +30,40 @@ def run():
         step("design", example / "design.md", "--contract", example / "contract.json")
         step("build", expected=2)
         print("1. La emisión sin aprobación quedó bloqueada.", flush=True)
-        step("approve", visible=True)
-        step("build")
-        step("build", expected=2)
-        print("2. La segunda emisión quedó bloqueada.")
-        repo = Path(json.loads(step("status"))["repo"])
-        target = repo / "decisions.jsonl"
-        predicted = (ROOT / "lab/simulated.jsonl").read_bytes()
-        target.write_bytes(predicted)
-        report = json.loads(step("verify"))
-        print("3. Contrato del fixture", report["status"], "·", report["candidate"])
-        print(step("pack"))
+        predicted = (ROOT / "lab/simulated.jsonl").read_text(encoding="utf-8")
         rows = [json.loads(line) for line in predicted.splitlines()]
-        target.write_text("\n".join(json.dumps({"id": r["id"], "route": "REVIEW"}) for r in rows))
-        step("pack", expected=2)
-        print("4. Cambió el candidato. La evidencia anterior quedó bloqueada.")
+        deferred = "\n".join(json.dumps({"id": r["id"], "route": "REVIEW"}) for r in rows)
+
+        def propose(body):
+            step("approve", visible=True)
+            step("build")
+            step("build", expected=2)
+            task = json.loads((Path(env["AEK_HOME"]) / "tasks/practice.json").read_text())
+            delivery = Path(tmp) / "proposal.json"
+            delivery.write_text(json.dumps({"ticket": task["ticket"], "files": {"decisions.jsonl": body}}))
+            step("submit", delivery)
+            step("submit", delivery, expected=2)
+            return Path(task["repo"])
+
+        print("2. Control negativo con derivación total. Revisá el diseño descartable.", flush=True)
+        repo = propose(deferred)
         hold = json.loads(step("verify", expected=1))
-        print("5. Derivar todo produjo", hold["status"], "· revisiones",
-              hold["checks"][1]["detail"]["review"])
+        print("3.", hold["status"], "· revisiones", hold["checks"][1]["detail"]["review"], flush=True)
         step("signoff", expected=2)
-        print("6. El kit impidió cerrar un resultado HOLD. Fin de la práctica.")
+        step("export", expected=2)
+        step("repair", "Reemplazar la derivación indiscriminada con la muestra contextual sintética.")
+        print("4. Segunda propuesta. Se requiere otra autorización.", flush=True)
+        propose(predicted)
+        report = json.loads(step("verify"))
+        step("export", expected=2)
+        print("5. Revisá las transformaciones y los dos desacuerdos residuales T08 y T13.", flush=True)
+        step("inspect", visible=True)
+        step("signoff", visible=True)
+        payload = json.loads(step("export"))
+        from .state import digest
+        if digest(payload["files"]) != report["effective"] or (repo / "decisions.jsonl").exists():
+            raise ValueError("Entrega inconsistente.")
+        step("revoke")
+        step("export", expected=2)
+        print("6. Entrega verificada sin escribir en el proyecto. Revocación comprobada.")
         return 0

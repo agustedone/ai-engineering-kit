@@ -14,7 +14,10 @@ def load(path, repo):
     require(not path.is_relative_to(repo) and path.is_file() and path.stat().st_size <= 8192,
             "El archivo de política debe estar fuera del proyecto y tener hasta 8 KiB.")
     data = parse(path.read_text(encoding="utf-8"))
-    require(type(data) is dict and set(data) == FIELDS, "Campos inválidos en la política.")
+    require(type(data) is dict and FIELDS <= set(data) <= FIELDS | {"allow_direct", "verification_limit"}, "Campos inválidos en la política.")
+    require(type(data.get("allow_direct", False)) is bool and
+            type(data.get("verification_limit", 2)) is int and data.get("verification_limit", 2) in (1, 2),
+            "Política de entrega inválida.")
     for key in ("owner", "data_class"):
         require(type(data[key]) is str and safe_text(data[key], 200), "Falta propietario o clasificación.")
     require(type(data["clients"]) is list and data["clients"] and
@@ -40,6 +43,8 @@ def fresh(d):
 def enforce(d, agent, model, contract=None, submitting=False):
     rules = fresh(d)
     if rules:
+        if submitting and d["delivery"] == "direct":
+            require(rules.get("allow_direct", False), "La política prohíbe la edición directa.")
         require((agent or "text") in rules["clients"], "Cliente fuera de la política.")
         if agent and agent != "text":
             require(model in rules["models"], "Indicá un modelo explícitamente permitido.")

@@ -12,6 +12,7 @@ from unittest.mock import patch
 from engine import state, workflow
 
 ROOT = state.ROOT
+CONTRACT = ROOT / "examples/pilot/json-contract.json"
 DESIGN = ROOT / "examples/design-es.md"
 
 
@@ -53,7 +54,7 @@ class Fixture(unittest.TestCase):
     def start(self, mode="implement"):
         self.cli("new", "a", mode, "Objetivo de prueba", "--repo", self.target)
         self.cli("plan", "a")
-        self.cli("design", "a", DESIGN)
+        self.cli("design", "a", DESIGN, "--contract", CONTRACT)
 
     def confirm(self, ok=True):
         code = "APROBAR " + self.read()["fingerprint"][:10] if ok else "sí"
@@ -96,14 +97,14 @@ class WorkflowTest(Fixture):
         self.assertEqual(self.home.stat().st_mode & 0o777, 0o700)
         self.cli("plan", "a")
         self.assertEqual(self.read()["base"]["commit"], "UNBORN")
-        self.cli("design", "a", data=DESIGN.read_text())
+        self.cli("design", "a", "--contract", CONTRACT, data=DESIGN.read_text())
         self.confirm()
         self.cli("build", "a")
 
     def test_replacement_cancels_grant(self):
         self.start()
         self.confirm()
-        self.cli("design", "a", data=DESIGN.read_text() + "\nCambio significativo.")
+        self.cli("design", "a", "--contract", CONTRACT, data=DESIGN.read_text() + "\nCambio significativo.")
         self.cli("build", "a", code=2)
         self.confirm()
         self.cli("plan", "a")
@@ -132,7 +133,7 @@ class WorkflowTest(Fixture):
         self.cli("new", "a", "skill", "X", "--repo", self.target)
         self.cli("plan", "a")
         self.commit()
-        self.cli("design", "a", DESIGN, code=2)
+        self.cli("design", "a", DESIGN, "--contract", CONTRACT, code=2)
 
     def test_changed_tree(self):
         self.start()
@@ -162,16 +163,16 @@ class WorkflowTest(Fixture):
     def test_malformed_design_and_controls(self):
         self.cli("new", "a", "skill", "X")
         self.cli("plan", "a")
-        self.cli("design", "a", data="Me parece bien", code=2)
-        self.cli("design", "a", ROOT / "templates/design.md", code=2)
-        self.cli("design", "a", data=DESIGN.read_text() + "\x1b[2J", code=2)
-        self.cli("design", "a", data=DESIGN.read_text() * 2, code=2)
+        self.cli("design", "a", "--contract", CONTRACT, data="Me parece bien", code=2)
+        self.cli("design", "a", ROOT / "templates/design.md", "--contract", CONTRACT, code=2)
+        self.cli("design", "a", "--contract", CONTRACT, data=DESIGN.read_text() + "\x1b[2J", code=2)
+        self.cli("design", "a", "--contract", CONTRACT, data=DESIGN.read_text() * 2, code=2)
 
     def test_readonly_never_builds(self):
         for mode in state.READ_ONLY:
             self.cli("new", mode, mode, "Examinar", "--repo", self.target)
             self.assertIn("SOLO ANÁLISIS", self.cli("plan", mode))
-            self.cli("design", mode, DESIGN, code=2)
+            self.cli("design", mode, DESIGN, "--contract", CONTRACT, code=2)
             self.cli("build", mode, code=2)
 
     def test_duplicate_and_bad_ids(self):
@@ -204,7 +205,7 @@ class WorkflowTest(Fixture):
                 self.assertEqual(argv[:-1], (["--sandbox", "read-only", "--ask-for-approval", "never"]
                                               if agent == "codex" else ["--permission-mode", "plan"]))
                 self.assertIn("$(echo SHOULD_NOT_EXPAND)", argv[-1])
-            self.cli("design", "a", DESIGN)
+            self.cli("design", "a", DESIGN, "--contract", CONTRACT, "--direct")
             self.confirm()
             argv, _ = json.loads(self.cli("build", "a", "--agent", agent))
             self.assertEqual(argv[:-1], (["--sandbox", "workspace-write", "--ask-for-approval", "on-request"]
@@ -213,7 +214,7 @@ class WorkflowTest(Fixture):
     def test_failed_launch_consumes(self):
         self.start()
         self.fake("claude", 3)
-        self.cli("design", "a", DESIGN, "--agent", "claude")
+        self.cli("design", "a", DESIGN, "--direct", "--contract", CONTRACT, "--agent", "claude")
         self.confirm()
         self.cli("build", "a", "--agent", "claude", code=3)
         self.cli("build", "a", code=2)

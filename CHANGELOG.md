@@ -1,3 +1,14 @@
+# AI Engineering Kit 0.3.0 · experimental checkpoint
+
+- Construction now requires a contract. The default build prints a ticket for one mediated text submission. Native editing requires explicit `--direct`. A configured policy must permit it.
+- Triage normalization precedes verification. Raw and effective digests are separate. Only the inspected, signed effective payload is exportable through the staged path.
+- Added bounded verification, typed outcomes, repair after panel rejection, declared reviewer IDs, architecture scenarios, retrieval metrics, paired inference and an optional study protocol.
+- Start in a separate private `AEK_HOME`. Preserve earlier local state for rollback. Replan old tasks before construction. Previous grants and reports are incompatible with this controller.
+- Linux reference run with Python 3.12.16 passed 78 tests and the disposable terminal pilot. Real clients, positive Docker execution, macOS behavior and field effectiveness are pending.
+- [Operator guide](reference/Guia-v0.3.md) · [Continuation and acceptance tests](HANDOFF.md)
+
+---
+
 # AI Engineering Kit 0.2.0
 
 ## Actualización desde 0.1

@@ -1,10 +1,10 @@
 """Evidence lifecycle. A launch, a successful check and human review are distinct."""
 import json
 import platform
-from . import state as s, contracts, policy
+from . import state as s, contracts, policy, staging, control
 from .contracts import require
 
-ACTIONS = {"panel", "verify", "pack", "diagnose", "audit", "repair", "consult", "resolve", "signoff", "brief"}
+ACTIONS = {"submit", "inspect", "export", "panel", "verify", "pack", "diagnose", "audit", "repair", "consult", "resolve", "signoff", "brief"}
 
 
 def active(d):
@@ -12,7 +12,41 @@ def active(d):
     require(d["phase"] == "consumed" and report and report["approval"] == d["fingerprint"],
             "Falta una verificación de esta revisión.")
     require(report["candidate"] == contracts.candidate(d)[0], "Evidencia vencida. Ejecutá verify otra vez.")
+    if d["delivery"] == "staged":
+        require(d["submitted"] and d["ticket"] == d["staged"]["ticket"]
+                and report["effective"] == s.digest(d["staged"]["files"]), "Entrega diferente.")
     return report
+
+
+def inspect_candidate(d, file):
+    report = active(d)
+    view = staging.inspection(d, report)
+    print(json.dumps(view, indent=2), flush=True)
+    active(d)
+    d["inspected"] = s.digest(report)
+    s.event(d, "inspect", report=d["inspected"], view=s.digest(view))
+    s.store(file, d)
+    return 0
+
+
+def receipt(d):
+    return s.digest([d["report"], d.get("panel"), d["inspected"]])
+
+
+def export(d, file):
+    r = active(d)
+    require(control.allowed(control.statuses(d), control.panel_status(d),
+                            current=r["status"] == "PASS", staged=d["delivery"] == "staged",
+                            inspected=d["inspected"] == s.digest(r), signed=d.get("signoff") == receipt(d)),
+            "La exportación requiere entrega mediada, controles, inspección y firma vigentes.")
+    payload = {"task": d["id"], "revision": d["revision"], "base": d["base"], "report": s.digest(r),
+               "candidate": r["candidate"], "approval": d["signoff"], "effective": r["effective"],
+               "files": d["staged"]["files"]}
+    output = json.dumps(payload, sort_keys=True)
+    s.event(d, "export-authorized", payload=s.digest(payload))
+    s.store(file, d)
+    active(d)
+    print(output, flush=True)
 
 
 def diagnose(d):
@@ -27,7 +61,14 @@ def diagnose(d):
                     incidents.append((index, check["status"], check["id"]))
         if e["action"].startswith("client-exit:") and not e["action"].endswith(":0"):
             incidents.append((index, "CLIENT", e["action"]))
-    return {"first_observed": incidents[0] if incidents else None, "incidents": incidents,
+    outcome = "UNVERIFIED"
+    if d["phase"] == "consumed" and d.get("report"):
+        try:
+            active(d)
+            outcome = control.state(d)
+        except (ValueError, OSError):
+            outcome = "STALE"
+    return {"disposition": outcome, "first_observed": incidents[0] if incidents else None, "incidents": incidents,
             "hypothesis_only": True, "remaining_repairs": policy.budget(d) - d.get("repairs", 0),
             "pending_consultation": d.get("pending")}
 
@@ -37,7 +78,8 @@ def pack(d):
     ok = r["status"] == "PASS"
     if d.get("panel"):
         ok = ok and d["panel"]["status"] == "PASS"
-    signed = ok and d.get("signoff") == s.digest(r)
+    ok = ok and control.state(d) == "READY"
+    signed = ok and d.get("signoff") == receipt(d)
     decision = "HUMAN REVIEW RECORDED" if signed else "AWAITING HUMAN REVIEW" if ok else "HOLD"
     print(f"# Merge-readiness evidence · {d['id']}\n\n**{decision}** · Contract {r['status']}\n")
     print(f"Revision {d['revision']} · Base `{d['base']['commit']}` · Checked {r['time']}\n")
@@ -51,7 +93,10 @@ def pack(d):
     print("\n## Evidence and limitations\n")
     print("Review the exact diff, rationale, rollback and any checks outside the contract before integration.")
     print("Scope covers Git-visible files. No deployment or merge permission. Review filenames before sharing.\n")
-    view = {"files": r["changed"], "checks": r["checks"], "environment": r["environment"],
+    view = {"delivery": d["delivery"], "decision": d.get("decision"), "limits": d["limits"],
+            "verifications": d["verifications"], "inspection_recorded": d["inspected"] == s.digest(r),
+            "disposition": control.state(d), "effective": r.get("effective"), "raw": r.get("raw"),
+            "transformations": r.get("transformations"), "files": r["changed"], "checks": r["checks"], "environment": r["environment"],
             "policy_digest": s.digest(d.get("governance")),
             "client": d["profile"]["agent"], "requested_model": d["profile"]["model"],
             "panel": d.get("panel"), "known_repairs": d["repairs"], "human_resolutions": len(d["resolutions"])}
@@ -60,13 +105,21 @@ def pack(d):
 
 def execute(args, file, d):
     action = args.command
-    if action == "audit":
+    if action == "submit":
+        result = staging.submit(d, args.file)
+        s.store(file, d)
+        print(json.dumps(result, indent=2))
+    elif action == "inspect":
+        return inspect_candidate(d, file)
+    elif action == "export":
+        return export(d, file)
+    elif action == "audit":
         print(json.dumps({"head": s.audit(d), "events": d["history"]}, indent=2))
     elif action == "diagnose":
         print(json.dumps(diagnose(d), indent=2))
     elif action == "brief":
         fields = ("id", "mode", "base", "objective", "design", "profile", "contract", "resolutions",
-                  "governance", "pending", "revision", "fingerprint", "phase")
+                  "governance", "delivery", "decision", "limits", "pending", "revision", "fingerprint", "phase")
         print(json.dumps({k: d.get(k) for k in fields}, ensure_ascii=False, indent=2))
     elif action == "consult":
         require(d["phase"] in ("planned", "designed", "approved") and not d.get("pending"),
@@ -89,12 +142,19 @@ def execute(args, file, d):
     elif action == "verify":
         require(d["phase"] == "consumed" and d.get("contract") and d.get("emitted"),
                 "Se requiere una emisión exitosa con contrato.")
-        d.update(report=None, signoff=None, panel=None)
+        require(d.get("delivery") == "direct" or d.get("submitted"), "Primero ejecutá submit.")
+        require(d["verifications"] < d["limits"]["verifications"], "Presupuesto de verificación agotado.")
+        require(not d.get("panel") or control.panel_status(d) != "FAIL", "Resolvé el rechazo con repair.")
+        d.update(report=None, signoff=None, inspected=None, panel=None, verifications=d["verifications"]+1)
         s.event(d, "verify:start")
         s.store(file, d)
         report = contracts.evaluate(d)
         report.update(run=len(d["history"]), approval=d["fingerprint"], environment={"os": platform.system(),
                       "python": platform.python_version(), "machine": platform.machine()})
+        if d["delivery"] == "staged":
+            block = d["staged"]
+            report.update(raw=s.digest(block["raw"]), effective=s.digest(block["files"]),
+                          transformations=block["changes"])
         d["report"] = report
         if d.get("panel_required"):
             d["panel"] = {"status": "PENDING", "evidence": s.digest(report)}
@@ -104,13 +164,15 @@ def execute(args, file, d):
         return int(report["status"] != "PASS")
     elif action == "repair":
         report = active(d)
-        require(report["status"] == "HOLD" and d["repairs"] < policy.budget(d), "Reparación no habilitada o presupuesto agotado.")
+        outcome = control.state(d)
+        require(outcome in ("REPAIR", "REVIEW_DISAGREEMENT") and d["repairs"] < policy.budget(d),
+                f"Reparación no habilitada o presupuesto agotado ({outcome}).")
         require(report["checks"][0]["status"] == "PASS", "Reconciliá el alcance antes de reparar.")
         reason = s.safe_text(args.text, 2000)
         require(reason not in [e.get("hypothesis") for e in d["history"]], "Se necesita una hipótesis nueva.")
         d.update(repair=report["candidate"], repairs=d["repairs"]+1, revision=d["revision"]+1,
                  phase="designed", grant=None, emitted=False, signoff=None)
-        d["resolutions"].append({"repair": reason, "checks": [r["id"] for r in report["checks"]
+        d["resolutions"].append({"repair": reason, "disposition": outcome, "checks": [r["id"] for r in report["checks"]
                                                               if r["status"] != "PASS"]})
         d["fingerprint"] = s.identity(d)
         s.event(d, "repair", hypothesis=reason)
@@ -118,6 +180,7 @@ def execute(args, file, d):
         print("Candidato fijado. Se requiere approve y luego build.")
     elif action == "panel":
         from .study import panel
+        require(not d.get("panel") or control.panel_status(d) != "FAIL", "Resolvé el rechazo con repair.")
         verdict = panel(d, args.reports)
         if not verdict:
             verdict = {"status": "PENDING", "evidence": s.digest(d["report"])}
@@ -133,10 +196,12 @@ def execute(args, file, d):
         r = active(d)
         require(r["status"] == "PASS", "Hay controles pendientes o fallidos.")
         require(not d.get("panel") or d["panel"]["status"] == "PASS", "Revisión externa pendiente o negativa.")
+        require(control.state(d) == "READY", "Revisión pendiente.")
+        require(d["inspected"] == s.digest(r), "Primero ejecutá inspect sobre este informe.")
         pack(d)
-        s.confirm("REVISADO", s.digest(r))
+        s.confirm("REVISADO", receipt(d))
         active(d)
-        d["signoff"] = s.digest(r)
+        d["signoff"] = receipt(d)
         s.event(d, "signoff", report=d["signoff"])
         s.store(file, d)
         print("Revisión humana registrada. Sin cambios en Git.")

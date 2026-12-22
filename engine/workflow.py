@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import secrets
 import subprocess
 import time
 import sys
@@ -61,6 +62,15 @@ def render(data, phase):
         instruction += ("\nLa política externa prevalece como límite adicional. "
                         "Si isolation es data-only, no ejecutes código del proyecto. "
                         "Para require-sandbox dejá las ejecuciones al verificador aislado.")
+    if data.get("decision"):
+        context["architecture"] = data["decision"]
+    if phase == "build" and data["delivery"] == "staged":
+        instruction = """FASE 2 · IMPLEMENTACIÓN MEDIADA. Solo proponé texto, sin herramientas, escrituras ni comandos.
+Devolvé exclusivamente un objeto JSON con ticket (copiá el valor exacto) y files
+(mapa de rutas aprobadas a contenido UTF-8 completo). Sin Markdown. El contrato
+se verifica por separado. Si no hay contexto suficiente, detenete y explicá qué falta."""
+        context["ticket"] = data["ticket"]
+        context["limits"] = data["limits"]
     if phase != "plan":
         context["design"] = data["design"]
         if data.get("contract"):
@@ -129,7 +139,7 @@ def run(args):
         if action in knowledge.ACTIONS:
             return knowledge.execute(args, file, d)
         if action == "status":
-            info = {k: d.get(k) for k in ("id", "mode", "repo", "revision", "phase", "base", "history")}
+            info = {k: d.get(k) for k in ("id", "mode", "repo", "revision", "phase", "base", "history", "delivery", "limits", "verifications", "repairs", "submitted")}
             info["history"] = [{k: e[k] for k in ("time", "action", "revision", "fingerprint")} for e in d["history"]]
             if d["phase"] in ("designed", "approved"):
                 try:
@@ -155,7 +165,9 @@ def run(args):
             if d.get("design"):
                 d.setdefault("archives", []).append({k: d.get(k) for k in
                     ("revision", "fingerprint", "design", "contract", "base", "profile", "resolutions")})
-            d.update(profile=profile(agent, model), contract=None, manifest=None, repair=None, repairs=0,
+            d.update(delivery="staged", decision=None, staged=None, ticket=None, submitted=False, inspected=None,
+                     verifications=0, limits={"verifications": (d.get("governance") or {}).get("rules", {}).get("verification_limit", 2), "repairs": policy.budget(d), "submission_bytes": 1048576},
+                     profile=profile(agent, model), contract=None, manifest=None, repair=None, repairs=0,
                      resolutions=[], knowledge=context, panel_required=bool(d.get("governance") and d["governance"]["rules"]["panel"]), panel=None, signoff=None, report=None, emitted=False, pending=None)
             d.update(base=base, revision=d["revision"] + 1, policy=s.policy(d["mode"]),
                      grant=None, design="", fingerprint=None, phase="planned")
@@ -171,11 +183,22 @@ def run(args):
             s.valid_design(raw)
             s.current(d)
             contract = contracts.read_contract(args.contract)
-            manifest = contracts.blobs(repo)[0] if contract else None
+            from . import staging, architecture
+            require(contract, "Contrato obligatorio.")
+            manifest = contracts.blobs(repo)[0]
+            if not args.direct:
+                require(not agent and not model, "Un cliente de escritura requiere --direct.")
+                staging.validate_paths(contract["allow"], manifest)
+            decision = architecture.read(args.decision) if args.decision else None
+            if decision is not None:
+                require(architecture.assess(decision)["status"] == "PASS", "Decisión no admisible. Revisá assess.")
+            d.update(delivery="direct" if args.direct else "staged", decision=decision)
             if d.get("design"):
                 d.setdefault("archives", []).append({k: d[k] for k in
                     ("revision", "fingerprint", "design", "contract", "base", "profile", "resolutions")})
-            if agent or model:
+            if not args.direct:
+                d["profile"] = profile(None)
+            elif agent or model:
                 d["profile"] = profile(agent or d["profile"]["agent"], model)
             policy.enforce(d, d["profile"]["agent"], d["profile"]["model"], contract, submitting=True)
             d.update(contract=contract, manifest=manifest)
@@ -205,10 +228,17 @@ def run(args):
                     (not model or model == d["profile"]["model"]), "El cliente o modelo difiere del aprobado.")
             require(profile_for(d) == d["profile"], "Cambió el ejecutable o la política del cliente.")
             policy.enforce(d, agent, d["profile"]["model"], d["contract"], submitting=True)
+            require(d["contract"], "Contrato obligatorio.")
             cmd = d["profile"]["argv"]
+            require(d["delivery"] == "direct" or not cmd, "Entrega mediada sin cliente local.")
+            d.update(ticket=secrets.token_hex(16), submitted=False, inspected=None, verifications=0, panel=None)
             d.update(phase="consumed", grant=None, emitted=False, report=None, signoff=None)
             s.event(d, "build:" + (agent or "text"), profile=d["profile"], policy=d["policy"])
         elif action == "review":
+            if d.get("delivery") == "staged" and d["phase"] == "consumed" and d.get("submitted"):
+                require(not agent, "Usá inspect y compartí solo el texto autorizado.")
+                print(REVIEW)
+                return evidence.inspect_candidate(d, file)
             s.snapshot(repo)
             s.event(d, "review", model=model, client=agent or "text")
         else:

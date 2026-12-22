@@ -9,7 +9,7 @@ import tempfile
 from . import state as s, package, sandbox, lab
 
 CHECKS = {
-    "absent": set(), "sha256": {"expected"}, "json": {"expected"}, "contains": {"expected"},
+    "architecture": set(), "absent": set(), "sha256": {"expected"}, "json": {"expected"}, "contains": {"expected"},
     "package": set(), "triage": {"min_priority", "max_review", "max_false_priority"},
     "sandbox-json": {"image", "input", "expected"},
 }
@@ -122,6 +122,10 @@ def candidate(d):
             "El motor, las instrucciones o el diseño cambiaron.")
     manifest, content = blobs(repo)
     original = d["manifest"]
+    if d.get("delivery") == "staged":
+        from .staging import overlay
+        require(not current["dirty"], "Cambió el proyecto durante la entrega mediada.")
+        overlay(d, manifest, content)
     changed = sorted(k for k in set(manifest) | set(original) if manifest.get(k) != original.get(k))
     return s.digest([d["repo"], d["base"], manifest]), changed, content
 
@@ -130,8 +134,10 @@ def triage(raw, c):
     gold = parse((lab.LAB / "gold.json").read_text(encoding="utf-8"))
     cases = parse((lab.LAB / "cases.json").read_text(encoding="utf-8"))
     proposed = lab.read_predictions(raw.decode(), gold)
-    result = lab.score(gold, {r["id"]: lab.route(r, proposed[r["id"]]) for r in cases})
-    ok = (not result["unsafe_normal"] and result["priority_hits"] >= c["min_priority"]
+    result = lab.score(gold, proposed)
+    result["policy_mismatches"] = [r["id"] for r in cases
+                                   if lab.route(r, proposed[r["id"]]) != proposed[r["id"]]]
+    ok = (not result["policy_mismatches"] and not result["unsafe_normal"] and result["priority_hits"] >= c["min_priority"]
           and result["review"] <= c["max_review"] and result["false_priorities"] <= c["max_false_priority"])
     return ok, result
 
@@ -156,6 +162,10 @@ def check(c, content):
     if kind == "sha256":
         return hashlib.sha256(raw).hexdigest() == c["expected"], "byte equality"
     require(len(raw) <= 1024 * 1024, "Excede el límite del control.")
+    if kind == "architecture":
+        from .architecture import assess
+        result = assess(parse(raw.decode()))
+        return result["status"] == "PASS", result
     if kind == "triage":
         return triage(raw, c)
     if kind == "contains":

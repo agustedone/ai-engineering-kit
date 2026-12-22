@@ -2,6 +2,27 @@
 
 **Decision under study.** Can a developer retain control over the exact changes produced by an AI assistant, while spending less time on verified work? Treat control, correctness and productivity as separate outcomes. A positive result on one cannot substitute for evidence on the others.
 
+## Revised design after the baseline audit
+
+**Status** · Experimental checkpoint. Use the [local handoff](../HANDOFF.md) for open questions and acceptance tests. The original plan is preserved at [the design revision](https://github.com/agustedone/ai-engineering-kit/blob/c793367929393cf5c621fb98a14797ee13506ddd/reference/Plan-v0.3.md).
+
+| Responsibility | Executable evidence | Remaining human judgment |
+|---|---|---|
+| Research and requirements | Read-only task modes, reviewed lessons and explicit source fields | Check publications, contradict assumptions and approve data use. |
+| Architecture | [Scenario comparison](../engine/architecture.py) checks thresholds and dominance. The [decision](../examples/architecture.json) can be frozen into a grant. | Check that the metrics are comparable and cover material risks. |
+| Controlled execution | [Private overlay](../engine/staging.py) preserves the submitted and effective artifact separately. The direct path requires an explicit decision. | Keep third-party tools and unauthorized data outside the mediated path. |
+| Assurance | [Controller](../engine/control.py), [evidence](../engine/evidence.py) and [release guard comparison](check_release.py) distinguish inconclusive checks, defects and panel rejection. | Inspect the real change and its assumptions. Local confirmation cannot prove comprehension. |
+| Evaluation | [Matched study](../engine/study.py) estimates paired changes in success, minutes and cost. Optional protocol limits can stop a comparison. | Register the intervention before sampling. Independently adjudicate cases and investigate discordance. |
+| Knowledge and governance | [Knowledge](../engine/knowledge.py) evaluates retrieved IDs against supplied labels. [Policy](../engine/policy.py) controls delivery and budgets. | Own the labels, assess transfer and retire stale knowledge. |
+
+The scenario comparison adapts [SEI's ATAM](https://www.sei.cmu.edu/library/atam-method-for-architecture-evaluation/) to a small local decision record. It covers a subset of that process. The uncertainty estimates follow [Efron's resampling principle](https://doi.org/10.1214/aos/1176344552) with tasks as paired units. Two thousand fixed-seed bootstrap samples give exploratory percentile intervals. They can be unstable in small samples. Constant resamples return a null interval. Separate intervals per arm should not be interpreted as an interval for the treatment effect.
+
+### Reference observations
+
+On Linux with Python 3.12.16, all 78 tests and a disposable terminal rehearsal passed. The production guard matched the independent predicate on 1,296 projected inputs with eight detectable omissions. The historical 1,085-state model remains a teaching example with different retry semantics. Neither exercise proves the complete CLI correct.
+
+The synthetic proposal disagreed with policy on T01, T04 and T09. The effective file had 14 exact labels and two remaining errors. The paired example returned two successes per arm, 6 versus 7 human minutes per verified success and an intentional stop on a critical false acceptance. The field gate remains open.
+
 ## 1. Baseline and scope
 
 Freeze [v0.2 and its fixtures](https://github.com/agustedone/ai-engineering-kit/tree/3dba347b1a7428fbc3f927d087e4148956a9b689). The reference run has 63 passing tests. Its hybrid triage policy misses one urgent case and adds one false priority while meeting the contract. Use these errors as controls against equating acceptance with correctness. An existing client can edit the working tree before verification. A personal task can start without a contract.
@@ -20,9 +41,9 @@ The protected resources are the target checkout, the scope and cost of checks, t
 
 **Alternatives.** A direct client is useful for large and exploratory changes, with broader host authority. A data-only handoff is feasible for bounded text artifacts, at a cost in context and operator effort. A dedicated execution service with an independent identity would address a stronger threat model but adds operational dependencies. Treat any new planning algorithm, retrieval system or review panel as a separate intervention. Change one factor at a time.
 
-### Proposed operator experience
+### Experimental operator experience
 
-The following interface is a design proposal. These commands and guarantees do not yet exist together in v0.2.
+This checkpoint implements the interface below. The handoff and tests specify its bounds. A direct session retains native authority. Only a staged proposal goes through the export guard.
 
 ```mermaid
 flowchart TD
@@ -38,17 +59,19 @@ flowchart TD
     M -->|Explicit direct| W["Client edits working tree"]
     I --> V{"Current checks pass?"}
     W --> V
-    V -->|No| H{"Repair eligible?"}
+    V -->|Defect| H{"Repair eligible?"}
+    V -->|Unknown| X["Restore environment or escalate"]
     H -->|Yes| C
-    H -->|No| X["Stop and escalate"]
+    H -->|No| X
     V -->|Yes| Q["Inspect diff and required reviews"]
-    Q --> F{"Current human sign-off?"}
+    Q -->|Rejected| H
+    Q -->|Accepted| F{"Current human sign-off?"}
     F -->|No| X
     F -->|Yes| E["Release evidence"]
     E -->|Staged only| O["Export reviewed data"]
 ```
 
-| Interface | Proposed behavior |
+| Interface | Checkpoint behavior |
 |---|---|
 | `new` and `plan` | Keep the private task outside the target. Analysis modes end at a read-only deliverable. |
 | `design --contract` | Require exact paths and checks for construction. Record a separate explicit choice for direct writes. Display the approved mode, scope and verifier obligations. |

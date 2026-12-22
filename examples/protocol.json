@@ -1,0 +1,12 @@
+{
+  "baseline": "Single review, synthetic example",
+  "variant": "Two roles, synthetic example",
+  "assessor": "Illustrative labels",
+  "intervention": "Review process",
+  "source": "synthetic",
+  "planned_ids": ["case-a", "case-b", "case-c", "case-d"],
+  "critical_ids": ["case-c"],
+  "min_gain": 0.1,
+  "max_minutes": 15,
+  "max_cost_usd": 0.05
+}

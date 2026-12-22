@@ -11,7 +11,7 @@ from engine import state, workflow, lab, package, compare, commands as advanced
 
 def parser():
     p = argparse.ArgumentParser(description="AI Engineering Kit · local, con aprobación humana")
-    p.add_argument("--version", action="version", version="0.2.0")
+    p.add_argument("--version", action="version", version="0.3.0")
     commands = p.add_subparsers(dest="command", required=True)
     commands.add_parser("pilot", help="práctica interactiva de verificación sin red ni modelos")
     commands.add_parser("doctor", help="mostrar requisitos y clientes disponibles")
@@ -39,8 +39,11 @@ def parser():
             op.add_argument("--graph", action="store_true")
             op.add_argument("--attach", action="store_true")
         if action == "design":
-            op.add_argument("--contract", type=Path)
+            op.add_argument("--contract", type=Path, required=True)
+            op.add_argument("--direct", action="store_true", help="permitir edición directa sin mediación")
+            op.add_argument("--decision", type=Path, help="análisis de arquitectura vinculado al diseño")
             op.add_argument("file", type=Path, nargs="?")
+    commands.add_parser("assess", help="evaluar alternativas y restricciones de arquitectura").add_argument("file", type=Path)
     advanced.extend(commands)
     commands.add_parser("demo", help="comparar reglas, muestras simuladas y control de evidencia")
     commands.add_parser("compare", help="comparar dos procesos sobre casos pareados").add_argument("file", type=Path)
@@ -55,12 +58,19 @@ def main():
     if args.command == "pilot":
         from engine import pilot
         return pilot.run()
+    if args.command == "assess":
+        import json
+        from engine import architecture
+        result = architecture.assess(architecture.read(args.file))
+        print(json.dumps(result, indent=2))
+        return int(result["status"] != "PASS")
     if args.command == "study":
         import json
         from engine import study
         with args.file.open(encoding="utf-8") as stream:
-            print(json.dumps(study.analyze(stream), indent=2))
-        return 0
+            report = study.analyze(stream, args.protocol)
+            print(json.dumps(report, indent=2))
+        return int(report.get("protocol", {}).get("decision") == "STOP")
     if args.command == "doctor":
         print("Python", sys.version.split()[0], "· estado", state.home())
         for executable in ("git", "codex", "claude", "docker"):

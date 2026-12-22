@@ -2,11 +2,15 @@
 
 **An experimental testbed for verifying AI-assisted software engineering**
 
-v0.2.0 · Python 3.10+ · Git · macOS and Linux
+v0.3.0 experimental · Python 3.10+ · Git · macOS and Linux
 
 [Quick start](#quick-start) · [Architecture](#system-architecture) · [Experiments](#experiments) · [Run with a model](#run-with-a-model) · [Research foundations](#research-foundations) · [Further reading](#further-reading)
 
 **Can a system look safe simply by sending every difficult case to a human?** In a 16-case triage exercise, two policies sent zero urgent or uncertain cases to the routine queue. One identified **5 of 6 urgent cases** and requested 6 human reviews. The other identified **2 of 6** and requested 14.
+
+**What gets delivered?** The raw proposal in that exercise sends two cases to the wrong routine queue. The default path records three rule corrections, verifies the resulting file, displays it for review and exports those same file contents as JSON. A direct client session has broader authority and cannot use this export path.
+
+[Continue development locally](HANDOFF.md) · [Release plan and evidence](reference/Plan-v0.3.md) · [Spanish field guide](reference/Guia-v0.3.md) · [Migration](CHANGELOG.md)
 
 This repository contains the data, controller and tests behind that comparison. The same tooling lets an engineer define a task, approve a design, check a candidate against a contract, and invalidate the evidence when the candidate changes.
 
@@ -22,12 +26,14 @@ python3 eng.py doctor
 python3 eng.py pilot
 ```
 
-Read the proposed design and enter the displayed approval challenge if you agree. The pilot creates a disposable Git project, checks that an authorization can be used only once, verifies a candidate, then changes it. **The critical observation is that the old report becomes unavailable.** The temporary project is removed when the exercise ends.
+The disposable rehearsal requests two design approvals and one final review. First observe the blanket-deferral failure. Approve the proposed repair only if you agree. Inspect the effective artifact, the corrected routes and the remaining errors before recording the decision. The pilot checks that the exported payload matches the verified files, the project remains untouched and revocation blocks a later export.
 
 To reproduce the measurements without credentials, network access, Docker or third-party Python packages, run the following commands.
 
 ```bash
 python3 eng.py demo
+python3 eng.py assess examples/architecture.json
+python3 -m reference.check_release
 python3 eng.py compare examples/paired.jsonl
 python3 eng.py study examples/study.jsonl
 python3 -m unittest discover -s tests -v
@@ -36,12 +42,13 @@ python3 -m unittest discover -s tests -v
 | Evidence | Reproduction | Expected observation |
 |---|---|---|
 | Triage and negative control | `demo` and `pilot` | The hybrid passes the fixture contract. Blanket deferral produces `HOLD`. |
+| Release guard | [Bounded comparison](reference/check_release.py) | 1,296 projections, no disagreement, eight omitted conditions detected |
 | Abstract controller | `python3 reference/verificar_controlador.py` | 1,085 reachable states, 1,513 transitions, 4 faulty variants detected |
 | Paired decisions and workload | [Comparator](engine/compare.py) · [Input](examples/paired.jsonl) | 2 cases recovered, 1 regression, 7 additional human minutes |
 | Component-level quality | [Study](engine/study.py) · [Input](examples/study.jsonl) | Both variants succeed on 2 of 4 tasks, but on different tasks. |
-| Software regression suite | [Tests](tests/) | 63 tests passed |
+| Software regression suite | [Tests](tests/) | 78 tests passed on Linux |
 
-**Reference run** · [Pinned implementation and fixtures](https://github.com/agustedone/ai-engineering-kit/tree/1efedca6ede136d0a9432ef1bc27aedac38347b5) · Linux x86-64 · Python 3.12.16 · Git 2.56.1. The adapter tests use substitute clients. The interactive rehearsal uses the actual CLI in text mode. The CLI and internal guides default to Spanish. Team-facing evidence reports are in English.
+**Original comparison** · [Pinned v0.2 implementation and fixtures](https://github.com/agustedone/ai-engineering-kit/tree/1efedca6ede136d0a9432ef1bc27aedac38347b5) · Linux x86-64 · Python 3.12.16 · Git 2.56.1. The adapter tests use substitute clients. The interactive rehearsal uses the actual CLI in text mode. The CLI and internal guides default to Spanish. Team-facing evidence reports are in English.
 
 ## System architecture
 
@@ -57,14 +64,20 @@ flowchart TD
     A -->|Revise| D
     A -->|Yes| G["Check and consume grant"]
     P["Policy and contract"] --> G
-    G -->|One launch| C["Client or text prompt"]
-    C -->|Proposed change| W[("Git workspace")]
-    W -->|Snapshot| V["Local verifier"]
+    G -->|Default| T["Text response with ticket"]
+    T --> I["Private submission"]
+    I --> X["Apply mandatory rules"]
+    X --> V["Verify effective files"]
+    G -->|Explicit direct| C["Local session or operator"]
+    C --> W[("Working tree")]
+    W --> V
     P -->|Fixed checks| V
-    V --> E[("Candidate evidence")]
+    V -->|Hold| F["Diagnose or escalate"]
+    V -->|Pass| E["Inspect and review"]
     E --> H{"Human sign-off?"}
-    H -->|Pending| R["Review or diagnose"]
-    H -->|Confirmed| S["Record decision"]
+    H -->|Pending| R["Wait"]
+    H -->|Confirmed| S["Record evidence"]
+    S -->|Staged only| O["Export verified payload"]
 ```
 
 The dotted edge represents context without authority. The [workflow](engine/workflow.py) controls the launch and [state checks](engine/state.py) bind it to a revision. Once a client starts, its native tools retain their effective permissions. The kit, private task state and target workspace are separate.
@@ -89,10 +102,14 @@ sequenceDiagram
     H->>K: Request build
     K->>K: Check and consume grant
     K-->>H: Issue one prompt or session
+    opt Staged mode
+        H->>K: Submit bounded text with ticket
+        K->>K: Apply recorded transformations
+    end
     H->>K: Request verification
-    K->>G: Read candidate A
+    K->>G: Read base or direct candidate
     G-->>K: Files and digest
-    K->>V: Check frozen copy of A
+    K->>V: Check effective candidate A
     V-->>K: Per-requirement results
     K->>G: Recompute digest
     alt Candidate unchanged
@@ -100,14 +117,20 @@ sequenceDiagram
     else Changed during verification
         K-->>H: Stop without valid evidence
     end
-    opt A passed, then B replaced it
+    opt Workspace changes after verification
         H->>K: Request evidence pack
         K->>G: Compare B against A
         K-->>H: Reject stale report
     end
 ```
 
-The [contract engine](engine/contracts.py) requires at least one check for every allowed file and at least one visible change within scope. Supported checks are `json`, `sha256`, `contains`, `absent`, `package`, `triage` and `sandbox-json`. Their guarantees vary. Finding a string in a report only verifies its presence. Testing a program against an independently chosen output can test behavior, but only for the inputs supplied.
+The [contract engine](engine/contracts.py) requires at least one check for every allowed file and at least one visible change within scope. Supported checks are `json`, `sha256`, `contains`, `absent`, `package`, `triage`, `architecture` and `sandbox-json`. Their guarantees vary. Finding a string in a report only verifies its presence. Testing a program against an independently chosen output can test behavior, but only for the inputs supplied.
+
+## Architecture decisions
+
+Start with [a worked decision](examples/architecture.json). Run `python3 eng.py assess examples/architecture.json`. The serial worker falls short of 100 records per second. The queued worker clears that threshold and the recovery limit. All four figures are estimates. The assessor checks declared constraints and whether another option is at least as good on every metric and strictly better on one. It cannot validate the measurements, omitted concerns or source credibility.
+
+Use `design --decision` to bind a passing record to a construction task. Use an `architecture` check to assess a generated record itself. For pure research, keep the analysis read-only. The [architecture guide](guides/architecture.md) covers quality scenarios, system boundaries and failure modes.
 
 ## Experiments
 
@@ -138,6 +161,8 @@ flowchart TD
     B -->|Yes| OK["PASS"]
     B -->|No| HOLD["HOLD"]
 ```
+
+In staged mode, `submit` records the original and the effective text separately. The triage check scores the effective file without correcting it again. Direct mode checks the supplied file as-is and rejects policy mismatches.
 
 The [fixture contract](examples/pilot/contract.json) requires at least 5 of 6 urgent cases identified, at most 1 false priority, at most 6 deferrals and zero incorrect `NORMAL` decisions. The last condition is enforced in the [triage evaluator](engine/contracts.py). These thresholds illustrate the mechanics of a contract and carry no production authority.
 
@@ -201,6 +226,8 @@ The reference exploration found zero violations across **1,085 states** and **1,
 
 This result applies to the finite abstraction and its atomic transitions. The [integration tests](tests/test_assurance.py) separately exercise file changes, accidental corruption, repair limits and revocation in the CLI. No formal refinement proof connects the Python implementation to the model.
 
+**New in v0.3.** The historical finite model above is an abstract example. The separate [release comparison](reference/check_release.py) calls the [actual export decision](engine/control.py) for every combination of a scope check, two obligations, a panel result and four Boolean conditions. Only one projection permits release. Removing any one condition from the independent predicate creates a discrepancy. This checks a decision table, excluding transition ordering, I/O, OS isolation and human comprehension.
+
 ### 3. Equal aggregate performance can hide regressions
 
 **Hypothesis.** Two review procedures with the same overall success rate can fail on different tasks. Compare paired outcomes before aggregating them.
@@ -214,40 +241,42 @@ In `study` a verified success requires acceptance, positive independent adjudica
 
 The variant recovers A and D but loses B and C. Environment evidence is incomplete in B. The simulated judge reverses its verdict when the order changes in C. A single success rate of 50% conceals both differences. The separate `compare` command uses [another four pairs](examples/paired.jsonl) to measure triage routes, latency and workload. The two samples must not be pooled.
 
+Run `python3 eng.py study examples/study.jsonl --protocol examples/protocol.json` to exercise a stop rule. **Exit status 1 is expected** because the variant accepts a critical case incorrectly. The paired success difference is zero. The variant takes 0.5 extra human minutes per task. The command reports a two-sided exact conditional McNemar test for success, separate exploratory paired bootstrap intervals for mean differences in success, time and cost, and the identities of lost and recovered cases. Four artificial pairs cannot support an adoption decision.
+
 ## Run with a model
 
-Use an approved client in a fresh session. The following example supplies the same 16 records without the gold labels. The work directory is separate from the kit. For an independent evaluation, also prevent the client from reading the reference files and use unseen cases.
+For an offline rehearsal, use `pilot`. For an external model, use a fresh authorized session with tools disabled. Copy only the permitted task context. This example uses synthetic data. Keep the reference labels outside the model context.
 
 ```bash
-agent=codex  # or claude
 (
-  echo "Plan a triage exercise. During build, write only decisions.jsonl."
-  echo "During planning, return the four required design sections."
-  echo "The following output format applies only to the final artifact."
+  echo "Plan a triage exercise. The record format below applies to the contents of decisions.jsonl only."
   python3 eng.py cases
 ) | python3 eng.py new triage-01 security-ai -
-python3 eng.py plan triage-01 --agent "$agent"
+python3 eng.py plan triage-01
 ```
 
-Review the design in the planning session. Keep the client in read-only mode. Copy just the final Markdown design and exit the client. The parser requires the four literal headings in [the design template](templates/design.md), including accents. On macOS, use `pbpaste` as shown. On Linux, replace that pipeline with `python3 eng.py design triage-01 /path/to/design.md --contract examples/pilot/contract.json`.
+Review the proposed design or use the supplied synthetic example. Custom designs must keep the four literal headings in [the template](templates/design.md). Read the scope and limits before confirming the approval challenge.
 
 ```bash
-pbpaste | python3 eng.py design triage-01 --contract examples/pilot/contract.json
+python3 eng.py design triage-01 examples/pilot/design.md --contract examples/pilot/contract.json
 python3 eng.py approve triage-01
+python3 eng.py build triage-01
 ```
 
-Read the recorded scope, limits and client profile before entering the challenge. After approval, use the same client for the build. Exit the implementation session before starting verification.
+Give the printed build prompt to the assistant. Request a single JSON object with the exact `ticket` and a `files` map of relative paths to complete UTF-8 strings. Store the reply as `proposal.json` outside the project, or pipe it to `submit triage-01` on standard input. On macOS, `pbpaste | python3 eng.py submit triage-01` works with the reply on the clipboard.
 
 ```bash
-python3 eng.py build triage-01 --agent "$agent"
+python3 eng.py submit triage-01 "$HOME/proposal.json"
 python3 eng.py verify triage-01
-python3 eng.py status triage-01
+python3 eng.py inspect triage-01
+python3 eng.py pack triage-01
 ```
 
-- **If verification returns `HOLD`**, run `python3 eng.py diagnose triage-01`. Restore missing infrastructure before retrying. For a defect within scope, use `python3 eng.py repair triage-01 "Evidence-backed hypothesis"`, approve the new revision and repeat the build. The default budget allows two repair launches.
-- **If verification returns `PASS`**, inspect the candidate and its residual errors. Run `python3 eng.py review triage-01 --agent "$agent"` and `python3 eng.py pack triage-01`. Use `python3 eng.py signoff triage-01` only after the required reviews. Regenerate the English evidence pack to record the decision.
-- **For text-only use**, omit `--agent` throughout. Printing the build prompt consumes the grant. Without a registered contract, verification, evidence packs and sign-off remain unavailable.
-- **For a real project**, pass `--repo /path/to/trusted/project` to `new`. Construction requires a clean Git base. Use a separate worktree for concurrent tasks. The kit does not install global instructions, publish changes or deploy artifacts.
+- **On HOLD**, run `python3 eng.py diagnose triage-01`. For `INCONCLUSIVE` restore the missing infrastructure. For `REPAIR` or `REVIEW_DISAGREEMENT`, run `python3 eng.py repair triage-01 "Evidence-backed hypothesis"` and repeat approval, build and submission. Changing scope requires a fresh plan.
+- **On PASS**, review the before/after text and satisfy required panel reviews. Recording inspection only proves that the CLI emitted the view. The operator must still read it.
+- **To release**, run `python3 eng.py signoff triage-01`, then `python3 eng.py export triage-01`. Export writes an envelope to stdout. Its `files` map is the verified payload. Store it privately outside the project. The kit never applies, merges or deploys this payload.
+- **Direct editing** requires `--direct` at design time. For example, add `--direct --agent codex` or `--direct --agent claude` to `design` and repeat the same `--agent` at `build`. Skip `submit` and `export`. The external client has its own permissions. A policy file must explicitly allow direct delivery.
+- **Existing projects** require `--repo /path/to/trusted/project` on `new`. Start construction from a clean Git base. The staged proposal is stored in plaintext in private task state.
 
 <details>
 <summary><strong>Choose a task mode and define the deliverable</strong></summary>
@@ -296,8 +325,10 @@ flowchart TD
     B -->|Yes| H["Record new hypothesis"]
     H --> A["Approve repair"]
     A --> V["Build and verify again"]
-    V -->|HOLD| D
+    V -->|Check failed| D
+    V -->|Unknown| I["Restore environment or escalate"]
     V -->|PASS| R["Review candidate"]
+    R -->|Rejected| D
     B -->|No| E["Escalate to owner"]
     D -. "Optional learning" .-> L["Propose lesson and regression"]
     L --> Q{"Human review with evidence?"}
@@ -351,7 +382,7 @@ The [five-part reference architecture](reference/Arquitectura-agentes.md) develo
 4. **Verification and correction.** Hoare-style contracts, symbolic execution as an optional technique, finite-state exploration, retries and counterexamples.
 5. **Limits.** Computational cost, distributed agreement, undecidability, imperfect oracles and experiments that could justify a more complex design.
 
-The [13-dimension assessment](reference/Comparativa-v0.2.md) maps each claim to a test and an unresolved question. The [original rationale](reference/Fundamentos.md) documents the first design decisions. The [engineering protocol](reference/Protocolo-de-ingenieria.md) is a shorter checklist for use outside this CLI.
+The historical [13-dimension assessment](reference/Comparativa-v0.2.md) maps each claim to a test and an unresolved question. The [original rationale](reference/Fundamentos.md) documents the first design decisions. The [engineering protocol](reference/Protocolo-de-ingenieria.md) is a shorter checklist for use outside this CLI.
 
 </details>
 
@@ -374,7 +405,7 @@ The next useful test is a **paired comparison of single review versus a two-role
 
 - **Workspace.** By default, `new` creates an empty Git project under `~/.local/share/ai-engineering-kit/workspaces/ID`. Private task state is stored in `tasks/ID.json` under the same base directory. Set `AEK_HOME` to a private absolute path outside both repositories to separate contexts.
 - **Data handling.** State is stored in plaintext. Prompts may appear in process listings, terminal history or provider logs. Use authorized accounts and storage. Keep workplace data out of the personal repository.
-- **Enforcement.** The verifier checks Git-visible files. Ignored files, native client permissions and remote effects remain outside that guarantee. The local hash chain can reveal accidental edits, but a process with the same user privileges can rewrite it.
+- **Enforcement.** The verifier checks a Git-visible snapshot plus the staged text overlay when selected. Ignored files, native client permissions and remote effects remain outside that guarantee. The local hash chain can reveal accidental edits, but a process with the same user privileges can rewrite it.
 - **Isolation.** Only `sandbox-json` uses the restricted Docker runner. It requires a trusted local image pinned by digest. Missing support returns `UNKNOWN` and blocks sign-off. The reference run tested the command construction and missing-runtime behavior. Live Docker execution, real client sessions and macOS behavior still require target-environment validation.
 
-[Operator guide](reference/Guia-v0.2.md) · [Client and package notes](reference/Operacion.md) · [Release notes and migration](CHANGELOG.md) · [CLI entry point](eng.py)
+[Operator guide](reference/Guia-v0.3.md) · [Client and package notes](reference/Operacion.md) · [Release notes and migration](CHANGELOG.md) · [CLI entry point](eng.py)

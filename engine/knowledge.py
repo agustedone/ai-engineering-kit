@@ -114,7 +114,14 @@ def execute(args, file, d):
             s.store(path, item)
         s.event(d, action, note=key, record=s.digest(item))
     elif action == "recall":
-        print(json.dumps(recall(d, args.key, args.graph), ensure_ascii=False, indent=2))
+        data = recall(d, args.key, args.graph)
+        if args.relevant:
+            reference = {safe_id(k) for k in args.relevant}
+            hits = reference & set(data)
+            data = {"hits": sorted(hits), "extra": sorted(set(data)-reference),
+                    "missing": sorted(reference-set(data)), "recall": len(hits)/len(reference),
+                    "precision": len(hits)/len(data), "context_bytes": len(json.dumps(data, ensure_ascii=False).encode())}
+        print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
     elif action == "trust":
         require(d["phase"] in ("new", "planned", "revoked"), "Asigná confianza antes del diseño.")

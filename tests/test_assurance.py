@@ -24,7 +24,7 @@ class AssuranceTest(Fixture):
     def prepare(self, contract=PILOT / "json-contract.json", emit=True):
         self.cli("new", "a", "implement", "Local synthetic test", "--repo", self.target)
         self.cli("plan", "a")
-        self.cli("design", "a", DESIGN, "--contract", contract)
+        self.cli("design", "a", DESIGN, "--contract", contract, "--direct")
         self.confirm()
         if emit:
             self.cli("build", "a")
@@ -36,6 +36,7 @@ class AssuranceTest(Fixture):
         answer.write_text(EXPECTED)
         report = json.loads(self.cli("verify", "a"))
         self.assertIn(report["candidate"], self.cli("pack", "a"))
+        self.cli("inspect", "a")
         self.hand("signoff")
         self.assertIn("HUMAN REVIEW RECORDED", self.cli("pack", "a"))
         answer.write_text(EXPECTED + " ")
@@ -109,11 +110,12 @@ class AssuranceTest(Fixture):
         self.prepare(PILOT / "contract.json")
         target = self.target / "decisions.jsonl"
         target.write_bytes((ROOT / "lab/simulated.jsonl").read_bytes())
-        self.cli("verify", "a")
+        self.assertIn("policy_mismatches", self.cli("verify", "a", code=1))
         cases = json.loads((ROOT / "lab/cases.json").read_text())
         target.write_text("\n".join(json.dumps(dict(id=r["id"], route="REVIEW")) for r in cases))
         metrics = json.loads(self.cli("verify", "a", code=1))["checks"][-1]["detail"]
-        self.assertEqual(metrics["review"], 14)
+        self.assertEqual(metrics["review"], 16)
+        self.assertEqual(metrics["policy_mismatches"], ["T01", "T09"])
         self.assertEqual(metrics["unsafe_normal"], [])
 
     def test_panel_disagreement_and_reverification(self):
@@ -122,16 +124,22 @@ class AssuranceTest(Fixture):
         req = [json.loads(x) for x in self.cli("panel", "a").splitlines()]
         a, b = self.tmp / "one", self.tmp / "two"
         for i, p in enumerate((a, b)):
-            p.write_text(json.dumps(dict(req[i]["output"], verdict=("PASS", "FAIL")[i])))
+            p.write_text(json.dumps(dict(req[i]["output"], reviewer=f"r{i}", finding="context", verdict=("PASS", "FAIL")[i])))
         self.cli("panel", "a", "--reports", a, a, code=2)
         self.cli("panel", "a", "--reports", a, b, code=1)
         self.assertIn("HOLD", self.cli("pack", "a"))
+        self.cli("verify", "a", code=2)
+        self.cli("repair", "a", "Address operations finding")
+        self.confirm()
+        self.cli("build", "a")
+        (self.target / "answer.json").write_text(EXPECTED+" ")
         self.cli("verify", "a")
         self.assertIn("pendiente", self.cli("signoff", "a", code=2))
         fresh = [json.loads(x) for x in self.cli("panel", "a").splitlines()]
         for i, p in enumerate((a, b)):
-            p.write_text(json.dumps(dict(fresh[i]["output"], verdict="PASS", finding="checked manually")))
+            p.write_text(json.dumps(dict(fresh[i]["output"], reviewer=f"r{i}", verdict="PASS", finding="checked manually")))
         self.cli("panel", "a", "--reports", a, b)
+        self.cli("inspect", "a")
         self.hand("signoff")
 
     def test_consultation(self):
@@ -147,7 +155,7 @@ class AssuranceTest(Fixture):
         self.fake("codex")
         self.cli("new", "a", "implement", "Test")
         self.cli("plan", "a", "--agent", "codex", "--model", "sample")
-        self.cli("design", "a", DESIGN)
+        self.cli("design", "a", DESIGN, "--direct", "--contract", PILOT / "json-contract.json")
         self.confirm()
         self.cli("build", "a", code=2)
         self.cli("build", "a", "--agent", "codex", "--model", "other", code=2)
@@ -160,9 +168,11 @@ class AssuranceTest(Fixture):
             workflow.run(SimpleNamespace(command="build", id="a"))
 
     def test_no_contract_no_pack(self):
-        self.start()
-        self.confirm()
-        self.cli("build", "a")
+        self.cli("new", "a", "implement", "Test")
+        self.cli("plan", "a")
+        self.cli("design", "a", DESIGN, code=2)
+        self.cli("approve", "a", code=2)
+        self.cli("build", "a", code=2)
         self.cli("verify", "a", code=2)
         self.cli("pack", "a", code=2)
 
@@ -257,7 +267,7 @@ class AssuranceTest(Fixture):
             if tier != "T4":
                 self.cli("plan", "a", "--attach", code=2)
         self.assertIn("Body of inert", self.cli("plan", "a", "--attach"))
-        self.cli("design", "a", DESIGN)
+        self.cli("design", "a", DESIGN, "--direct", "--contract", PILOT / "json-contract.json")
         self.confirm()
         f.write_text(f.read_text() + "update")
         self.cli("build", "a", code=2)
@@ -273,9 +283,11 @@ class AssuranceTest(Fixture):
             self.hand("promote", key=key, evidence="manual", days=2)
         self.cli("new", "b", "research", "Other repo")
         self.cli("recall", "b", "source", code=2)
+        evaluation = json.loads(self.cli("recall", "a", "derived", "--relevant", "source", "--graph"))
+        self.assertEqual((evaluation["precision"], evaluation["recall"]), (0.5, 1))
         self.assertNotIn("Fact source", self.cli("plan", "a", "--memory", "derived"))
         self.assertIn("Fact source", self.cli("plan", "a", "--memory", "derived", "--graph"))
-        self.cli("design", "a", DESIGN)
+        self.cli("design", "a", DESIGN, "--direct", "--contract", PILOT / "json-contract.json")
         self.confirm()
         self.cli("forget", "a", "source")
         self.cli("build", "a", code=2)
@@ -283,13 +295,13 @@ class AssuranceTest(Fixture):
 
     def test_organizational_policy(self):
         policy = self.tmp / "policy.json"
-        policy.write_bytes((PILOT / "policy.json").read_bytes())
+        policy.write_text(json.dumps(dict(json.loads((PILOT / "policy.json").read_text()), allow_direct=True)))
         self.cli("new", "a", "implement", "Test", "--repo", self.target, "--policy", policy)
         self.fake("codex")
         self.cli("plan", "a", "--agent", "codex", code=2)
         self.cli("plan", "a")
         self.cli("design", "a", DESIGN, code=2)
-        self.cli("design", "a", DESIGN, "--contract", PILOT / "json-contract.json")
+        self.cli("design", "a", DESIGN, "--direct", "--contract", PILOT / "json-contract.json")
         self.confirm()
         self.cli("build", "a")
         (self.target / "answer.json").write_text(EXPECTED)
@@ -302,13 +314,13 @@ class AssuranceTest(Fixture):
     def test_restrictive_model(self):
         policy = self.tmp / "strict.json"
         data = json.loads((PILOT / "policy.json").read_text())
-        data.update(clients=["claude"], models=["approved"])
+        data.update(allow_direct=True, clients=["claude"], models=["approved"])
         policy.write_text(json.dumps(data))
         self.fake("claude")
         self.cli("new", "a", "implement", "Test", "--policy", policy)
         self.cli("plan", "a", "--agent", "claude", code=2)
         self.cli("plan", "a", "--agent", "claude", "--model", "approved")
-        self.cli("design", "a", DESIGN, "--contract", PILOT / "json-contract.json")
+        self.cli("design", "a", DESIGN, "--direct", "--contract", PILOT / "json-contract.json")
         self.confirm()
         self.cli("build", "a", "--agent", "claude", "--model", "unexpected", code=2)
         self.cli("build", "a", "--agent", "claude")

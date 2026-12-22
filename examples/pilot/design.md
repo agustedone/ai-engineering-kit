@@ -1,10 +1,10 @@
 ## Alcance
 
-En el Git vacío de práctica crear únicamente decisions.jsonl con rutas para los 16 registros ficticios provistos. Mantener abiertos todos los casos y evitar red, secretos y datos del trabajo.
+Proponer únicamente decisions.jsonl en el estado privado del kit con rutas para los 16 registros ficticios provistos. Mantener abiertos todos los casos y evitar red, secretos y datos del trabajo.
 
 ## Decisión
 
-La IA recomienda, las reglas conservan la prioridad mínima y una persona resuelve lo ambiguo. Contrastar con reglas estructuradas y con derivación total. El artefacto final es una sola línea JSON por caso con los campos id y route, sin Markdown.
+La IA recomienda, las reglas conservan la prioridad mínima y una persona resuelve lo ambiguo. Contrastar con reglas estructuradas y con derivación total. En la respuesta de implementación, el valor de files["decisions.jsonl"] contiene una línea JSON por caso con los campos id y route. El kit normaliza la propuesta según las reglas antes de verificar y exportar.
 
 ## Verificación
 

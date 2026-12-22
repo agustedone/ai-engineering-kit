@@ -197,13 +197,15 @@ def init(name, mode, objective, repo, governance=None):
 
 def identity(data):
     keys = ("id", "mode", "repo", "objective", "revision", "base", "policy", "design",
-            "profile", "contract", "manifest", "knowledge", "resolutions", "repair", "governance")
+            "profile", "contract", "manifest", "knowledge", "resolutions", "repair", "governance", "delivery", "decision", "limits")
     return digest({key: data[key] for key in keys})
 
 
 def current(data):
     from .knowledge import recheck
     from .policy import fresh
+    if "delivery" not in data:
+        raise ValueError("Tarea anterior a v0.3. Volvé a planificar.")
     fresh(data)
     recheck(data)
     repo = Path(data["repo"])
@@ -241,11 +243,11 @@ def approve(data):
     valid_design(data["design"])
     print(data["id"], data["mode"], data["repo"], data["base"], sep="\n")
     print(data["objective"], data["design"], sep="\n\n")
-    print(json.dumps({k: data[k] for k in ("profile", "contract", "repair", "resolutions", "governance")}, indent=2))
+    print(json.dumps({k: data[k] for k in ("delivery", "decision", "limits", "profile", "contract", "repair", "resolutions", "governance")}, indent=2))
     print("Memoria local seleccionada", list(data["knowledge"]["notes"]))
     print("Una emisión durante 60 minutos. El cliente interactivo conserva sus permisos externos.")
     if not data["contract"]:
-        print("SIN CONTRATO. El kit no habilitará un informe PASS.")
+        raise ValueError("Contrato obligatorio.")
     confirm("APROBAR", data["fingerprint"])
     current(data)
     data.update(phase="approved", grant=data["fingerprint"], expires=int(time.time())+3600)

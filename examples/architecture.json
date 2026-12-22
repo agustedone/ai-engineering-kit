@@ -1,0 +1,25 @@
+{
+  "problem": "Process synthetic inventory snapshots within a five-minute window.",
+  "owner": "Inventory maintainer",
+  "boundary": "Only a validated snapshot may update the internal inventory.",
+  "failure_mode": "A partial batch may look like a mass removal.",
+  "rollback": "Restore the previous complete snapshot and replay the batch ID.",
+  "falsifier": "Reject the design if a replay causes a duplicate or a partial batch changes inventory.",
+  "rationale": "The queued worker meets both limits. Test replay costs before adoption.",
+  "counterevidence": "Queue overhead may dominate for small batches. All figures are illustrative.",
+  "chosen": "queued",
+  "scenarios": {
+    "throughput": {"stimulus":"Peak of 30000 records in five minutes","unit":"records/s","direction":"min","limit":100},
+    "recovery": {"stimulus":"One worker stops during a batch","unit":"seconds","direction":"max","limit":60}
+  },
+  "options": {
+    "serial": {
+      "throughput":{"value":80,"source":"Synthetic capacity assumption A","basis":"estimate"},
+      "recovery":{"value":15,"source":"Synthetic replay assumption A","basis":"estimate"}
+    },
+    "queued": {
+      "throughput":{"value":130,"source":"Synthetic capacity assumption B","basis":"estimate"},
+      "recovery":{"value":45,"source":"Synthetic replay assumption B","basis":"estimate"}
+    }
+  }
+}
